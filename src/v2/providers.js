@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { callProvider } from "../providers.js";
 import { generateProductPreview } from "../image-preview.js";
 import { loadFixtureStore, mockRender } from "../mock-provider.js";
+import { callGeminiTools } from "./agent/gemini.js";
 
 // The only door from v2 to a model. Stages ask for "an LLM call for stage X" or
 // "an image for stage X"; this adapter decides mock vs live from config.mode and
@@ -45,6 +46,14 @@ export function createProviders(config, { fixturesDir, env = process.env } = {})
       assertLive(stage);
       const response = await callProvider({ provider: target.provider, model: target.model, blocks });
       return { ...response, wouldBe: null };
+    },
+
+    // One turn of the agent orchestrator's own model. Live only: in mock and baseline
+    // mode the agent runs a scripted brain and never gets here.
+    async agentTurn({ system, contents, tools }) {
+      assertLive("agent");
+      if (config.agent.provider !== "gemini") throw new Error(`Agent provider "${config.agent.provider}" is not supported yet; use gemini.`);
+      return callGeminiTools({ model: config.agent.model, system, contents, tools });
     },
 
     async image({ stage, roomPhotoPath, roomDataUrl, product, variant, recommendation, mock }) {

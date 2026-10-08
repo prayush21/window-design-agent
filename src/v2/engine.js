@@ -39,9 +39,13 @@ export async function createContext({ config, session, orchestrator = "workflow"
   };
 }
 
-/** Runs an orchestrator over a session to its next stopping point. */
-export async function runSession(session, { config, orchestrator = "workflow", onEvent } = {}) {
+/**
+ * Runs an orchestrator over a session to its next stopping point. agentBrain
+ * replaces the agent orchestrator's default brain (tests use scripted ones).
+ */
+export async function runSession(session, { config, orchestrator = "workflow", onEvent, agentBrain } = {}) {
   const ctx = await createContext({ config, session, orchestrator });
+  if (agentBrain) ctx.agentBrain = agentBrain;
   const events = [];
   try {
     for await (const event of getOrchestrator(orchestrator).run(session, ctx)) {

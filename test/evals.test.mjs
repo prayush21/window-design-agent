@@ -66,7 +66,7 @@ test("the v2 API streams a mock session, and the eval pages and endpoints are se
   try {
     const config = await (await fetch(`${base}/api/v2/config`)).json();
     assert.equal(config.mode, "mock");
-    assert.deepEqual(config.orchestrators, ["workflow"]);
+    assert.deepEqual(config.orchestrators, ["workflow", "agent"]);
 
     const response = await fetch(`${base}/api/v2/sessions?orchestrator=workflow`, {
       method: "POST",
@@ -86,6 +86,31 @@ test("the v2 API streams a mock session, and the eval pages and endpoints are se
     });
     const after = (await react.text()).trim().split("\n").map((line) => JSON.parse(line)).at(-1);
     assert.equal(after.session.cursor.next, "done");
+
+    // The agent orchestrator streams the same way; its reaction resumes on the agent.
+    const agentEvents = (
+      await (
+        await fetch(`${base}/api/v2/sessions?orchestrator=agent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomId: "living-room-window" })
+        })
+      ).text()
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const agentFinal = agentEvents.at(-1);
+    assert.equal(agentFinal.session.orchestrator, "agent");
+    assert.equal(agentFinal.session.presentation.items.length, 3);
+    assert.ok(agentEvents.some((e) => e.type === "agent") && agentEvents.some((e) => e.type === "tool-result"));
+    const agentReact = await fetch(`${base}/api/v2/sessions/${agentFinal.session.sessionId}/react`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reaction: { kind: "pick", proposalId: agentFinal.session.presentation.items[0].proposalId } })
+    });
+    const agentAfter = (await agentReact.text()).trim().split("\n").map((line) => JSON.parse(line)).at(-1);
+    assert.equal(agentAfter.session.cursor.next, "done");
 
     for (const page of ["/v2/", "/v2/label-critique.html", "/v2/compare.html", "/v2/app.js"]) {
       assert.equal((await fetch(base + page)).status, 200, page);

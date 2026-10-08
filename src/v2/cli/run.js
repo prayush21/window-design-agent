@@ -14,7 +14,7 @@ const USAGE = `Usage: npm run v2:run -- [options]
   --mock                  force mock mode (default unless DESIGN_AGENT_LIVE=1)
   --live                  live mode; refused unless DESIGN_AGENT_LIVE=1 is set
   --baseline              every model stage uses its no-model baseline
-  --orchestrator <name>   default: workflow
+  --orchestrator <name>   workflow (default) or agent (Gemini in live mode, scripted in mock)
   --repeat <n>            run each room n times (noise floor for npm run v2:eval)
   --fresh                 do not reuse saved model answers (live cache off)
   --max-renders <n>       render budget per round (default 6)

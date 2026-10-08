@@ -17,6 +17,11 @@ export const DEFAULT_CONFIG = {
     critique: { provider: "openai", model: "gpt-4.1-mini" },
     render: { provider: "openai", model: "gpt-image-2" }
   },
+  // The agent orchestrator's own model: it decides which stage (tool) runs next.
+  // The stages keep their models above, so workflow vs agent differs only in who
+  // orchestrates. maxTurns bounds one run (one round); past it the agent is stopped
+  // and whatever it has is presented.
+  agent: { provider: "gemini", model: "gemini-2.5-flash", maxTurns: 40 },
   budget: {
     // Per orchestrator run (one round). A reaction starts a new round with a fresh budget.
     maxRenders: 6,
@@ -52,6 +57,7 @@ export const DEFAULT_CONFIG = {
   // verify before relying on them. null = unknown, reported as "unpriced".
   prices: {
     "gemini-2.5-flash": { input: 0.3, output: 2.5 },
+    "gemini-2.5-pro": { input: 1.25, output: 10 },
     "gemini-3.1-pro-preview": null,
     "gpt-4.1-mini": { input: 0.4, output: 1.6 },
     "gpt-4.1": { input: 2, output: 8 },
@@ -75,6 +81,10 @@ export function resolveConfig(overrides = {}, env = process.env) {
     if (env[`V2_${key}_PROVIDER`]) config.stages[stage].provider = env[`V2_${key}_PROVIDER`];
     if (env[`V2_${key}_MODEL`]) config.stages[stage].model = env[`V2_${key}_MODEL`];
   }
+
+  if (env.V2_AGENT_PROVIDER) config.agent.provider = env.V2_AGENT_PROVIDER;
+  if (env.V2_AGENT_MODEL) config.agent.model = env.V2_AGENT_MODEL;
+  if (env.V2_AGENT_MAX_TURNS) config.agent.maxTurns = Number(env.V2_AGENT_MAX_TURNS);
 
   // Output folders can be redirected (the test suite points them at a temp dir, so
   // tests never write into the traces you are reading).
@@ -110,6 +120,7 @@ export function summarizeConfig(config) {
   return {
     mode: config.mode,
     stages: config.stages,
+    agent: config.agent,
     budget: config.budget,
     retrieve: config.retrieve,
     faithfulness: config.faithfulness,

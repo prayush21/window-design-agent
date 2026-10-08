@@ -24,7 +24,8 @@ test("the registry exports tool definitions with self-contained input schemas", 
 
 test("orchestrators are chosen by name and unknown ones are refused", () => {
   assert.equal(getOrchestrator("workflow").name, "workflow");
-  assert.throws(() => getOrchestrator("agent"), /Unknown orchestrator/);
+  assert.equal(getOrchestrator("agent").name, "agent");
+  assert.throws(() => getOrchestrator("nope"), /Unknown orchestrator/);
 });
 
 test("any single stage runs alone from a saved Session plus its input", async () => {

@@ -44,7 +44,8 @@ src/v2/stages/*.js            one module per stage, all the same shape
 src/v2/stages/index.js        the registry; toolDefinitions() for a future agent
 src/v2/runtime.js             validation, retry, repair/fallback, budget, cache, cost, tracing
 src/v2/policies/              decision points as named, replaceable functions
-src/v2/orchestrators/         workflow.js (now); agent.js later
+src/v2/orchestrators/         workflow.js (fixed order) and agent.js (a model picks the next tool)
+src/v2/agent/                 the agent's tools, prompt, brains (Gemini live; scripted offline)
 src/v2/engine.js              wires config + catalog + providers + trace; used by CLI, API, tests
 src/v2/providers.js           the only door to a model; mock vs live; refuses paid calls unless live
 src/mock-provider.js          fixture store + mock render (shared plumbing, next to providers.js)
@@ -268,6 +269,48 @@ On `compose`, every visual variant already shown for the direction is excluded, 
 RETRIEVE runs again for it first, since the Brief (and so the preference score) changed.
 Directions not re-composed keep their proposal on the new cards. Every re-entry archives the
 round into `session.history` and starts a new round (fresh budget).
+
+## Agent orchestrator
+
+`?orchestrator=agent` (UI/API) or `--orchestrator agent` (CLI). A model decides which stage runs
+next; everything else is the same as the workflow. It reads and writes the same Session and emits
+the same events. Every stage still goes through `runStage`, so validation, retries, the render
+budget, the cache and the trace are identical. Only the choices differ.
+
+- **Tools** (`src/v2/agent/tools.js`) wrap stages by ID, not by object: `perceive_room`,
+  `write_brief`, `plan_directions`, `retrieve_products(directionId)`,
+  `compose_proposal(directionId, revisionNote?, userFeedback?)`, `render_proposal(proposalId)`
+  (render plus the colour check), `critique_render`, `decide_proposal(accept|revise|drop|keep-unreviewed)`,
+  `present_to_user`, `apply_reaction`, `continue_after_reaction(replan|recompose|done)`. The model
+  sees short summaries.
+- **Guardrails are in the tools, not the prompt.** Each of these returns `{ ok: false, error }`,
+  which the agent can recover from:
+  - composing without a current shortlist;
+  - critiquing a render that is missing or off-colour;
+  - composing again before the last proposal is decided;
+  - a revision past `maxRevisionsPerDirection`;
+  - a third render of one proposal;
+  - accepting without a critique.
+- **Decisions.** The agent's decisions are recorded as policy decisions (`critique-verdict`,
+  `reaction-reentry`) with `inputs.by = "agent"`, its reason, and `inputs.policyWouldDecide`, which
+  is the fixed policy's answer on the same facts. Agreement with the workflow can therefore be
+  measured directly from traces.
+- **Agent turns in the trace.** Each model turn is a stage record named `agent`: the text, the
+  calls, the results, tokens and cost. Its totals appear in `byStage.agent`.
+- **Brains** (`src/v2/agent/brains.js`):
+  - `gemini` is the live brain. `config.agent`, or `V2_AGENT_MODEL` / `V2_AGENT_MAX_TURNS`, sets it
+    (default `gemini-2.5-flash`, 40 turns). It is guarded by `DESIGN_AGENT_LIVE` like every paid
+    call, and sends the model's parts back verbatim so Gemini's thought signatures survive.
+  - `scripted-workflow` makes the workflow's choices through the tools. Mock and baseline modes use
+    it, and on every fixture room it reproduces the workflow session exactly (`test/agent.test.mjs`).
+  - `replay` runs a fixed list of turns, for the guardrail tests.
+- **Resuming.** The conversation is not saved. Each run (a new session, or a reaction) opens with a
+  summary of the Session, so the agent resumes from any state.
+- **Stopping.** Past `maxTurns`, or after 3 turns without a tool call, the agent is stopped with a
+  visible warning. Whatever exists is presented, and undecided proposals are shown unreviewed.
+- **Known difference.** The workflow's `stop-unapproved` (critique wanted a revision but none was
+  possible) keeps the proposal as `revised`. The agent has no such status, so it uses
+  `keep-unreviewed`.
 
 ## Evals
 
