@@ -4,6 +4,7 @@ import { BudgetExceededError, createBudget, runStage } from "../runtime.js";
 import { getPolicy } from "../policies/index.js";
 import { archiveRound } from "../session.js";
 import { getStage } from "../stages/index.js";
+import { runLimited } from "../concurrent.js";
 
 // The fixed workflow: perceive → brief → plan → retrieve → (compose → render →
 // critique) → present → await a reaction. It reads and extends the Session and
@@ -289,9 +290,11 @@ export async function* run(session, ctx) {
       }
       session.cursor = { ...session.cursor, next: "compose" };
     } else if (next === "compose") {
-      for (const directionId of session.cursor.directionIds) {
-        yield* designDirection(directionId);
-      }
+      // Directions are independent until PRESENT, so they may overlap
+      // (config.concurrency.directions; 1 = one after another, as before).
+      const ids = session.cursor.directionIds;
+      yield* runLimited(ids, ctx.config.concurrency?.directions ?? 1, designDirection);
+      if ((ctx.config.concurrency?.directions ?? 1) > 1) restoreDirectionOrder(session, ids);
       session.cursor = { next: "present" };
     } else if (next === "present") {
       session.presentation = yield* step("present", {
@@ -317,4 +320,30 @@ export async function* run(session, ctx) {
 
   await ctx.checkpoint?.(session);
   yield { type: "done", cursor: session.cursor, round: session.round };
+}
+
+// Overlapping directions finish in a different order from run to run. Put this
+// round's records back in direction order (attempt order kept), so sessions and
+// traces read the same as a sequential run.
+function restoreDirectionOrder(session, ids) {
+  const rank = (directionId) => {
+    const i = ids.indexOf(directionId);
+    return i < 0 ? ids.length : i;
+  };
+  const proposalDirection = new Map(session.proposals.map((p) => [p.proposalId, p.directionId]));
+  const reorder = (list, directionOf) => {
+    const current = list.filter((x) => x.round === session.round);
+    const sorted = [...current].sort((a, b) => rank(directionOf(a)) - rank(directionOf(b)));
+    let k = 0;
+    return list.map((x) => (x.round === session.round ? sorted[k++] : x));
+  };
+  session.proposals = reorder(session.proposals, (p) => p.directionId);
+  const thisRound = new Set(session.proposals.filter((p) => p.round === session.round).map((p) => p.proposalId));
+  for (const key of ["renders", "faithfulness", "critiques"]) {
+    if (!Array.isArray(session[key])) continue;
+    const current = session[key].filter((x) => thisRound.has(x.proposalId));
+    const sorted = [...current].sort((a, b) => rank(proposalDirection.get(a.proposalId)) - rank(proposalDirection.get(b.proposalId)));
+    let k = 0;
+    session[key] = session[key].map((x) => (thisRound.has(x.proposalId) ? sorted[k++] : x));
+  }
 }

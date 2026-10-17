@@ -2,6 +2,10 @@ import { geminiBrain, workflowBrain } from "../agent/brains.js";
 import { openingMessage, systemPrompt } from "../agent/prompt.js";
 import { TOOLS, createToolbox } from "../agent/tools.js";
 import { createBudget, priceOf } from "../runtime.js";
+import { mergeGenerators } from "../concurrent.js";
+
+// Tools whose calls for different directions / proposals do not touch each other.
+const PARALLEL_SAFE = { retrieve_products: "directionId", compose_proposal: "directionId", render_proposal: "proposalId", critique_render: "proposalId" };
 
 // The agent orchestrator: a model decides which stage runs next, through the tools
 // in agent/tools.js. It reads and extends the same Session as workflow.js, emits the
@@ -48,7 +52,14 @@ export async function* run(session, ctx) {
     idle = 0;
 
     const results = [];
-    for (const call of turn.calls) {
+    const overlap = ctx.config.concurrency?.directions ?? 1;
+    if (overlap > 1 && canOverlap(turn.calls)) {
+      // One turn asked for the same independent tool on several directions: run them together.
+      const calls = turn.calls;
+      const values = yield* mergeGenerators(calls.map((call) => toolbox.call(call.name, call.args)));
+      calls.forEach((call, i) => results.push({ name: call.name, args: call.args, result: values[i] }));
+      for (const { name: tool, result } of results) yield { type: "tool-result", turn: turnNo, name: tool, ok: result.ok, error: result.error ?? null };
+    } else for (const call of turn.calls) {
       // A round ends at present_to_user or done; later calls in the same turn are refused.
       const result = toolbox.run.ended ? { ok: false, error: "The round has ended; no further calls." } : yield* toolbox.call(call.name, call.args);
       results.push({ name: call.name, args: call.args, result });
@@ -114,4 +125,10 @@ function recordTurn(ctx, session, { turnNo, turn, started, startedAt, brain }) {
     outcome: "ok",
     warnings: []
   });
+}
+
+function canOverlap(calls) {
+  if (calls.length < 2 || !calls.every((c) => PARALLEL_SAFE[c.name] && c.name === calls[0].name)) return false;
+  const keys = calls.map((c) => c.args?.[PARALLEL_SAFE[c.name]]);
+  return keys.every(Boolean) && new Set(keys).size === keys.length;
 }

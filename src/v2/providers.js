@@ -44,7 +44,7 @@ export function createProviders(config, { fixturesDir, env = process.env } = {})
       }
 
       assertLive(stage);
-      const response = await callProvider({ provider: target.provider, model: target.model, blocks });
+      const response = await callProvider({ provider: target.provider, model: target.model, blocks, thinkingBudget: target.thinkingBudget });
       return { ...response, wouldBe: null };
     },
 

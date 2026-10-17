@@ -22,6 +22,11 @@ export const DEFAULT_CONFIG = {
   // orchestrates. maxTurns bounds one run (one round); past it the agent is stopped
   // and whatever it has is presented.
   agent: { provider: "gemini", model: "gemini-2.5-flash", maxTurns: 40 },
+  // How many directions may run COMPOSE -> RENDER -> CRITIQUE at once (workflow), or
+  // how many same-kind tool calls from one agent turn may overlap (agent). 1 = the
+  // original sequential behaviour. Same value must be used for both orchestrators when
+  // comparing them.
+  concurrency: { directions: 1 },
   budget: {
     // Per orchestrator run (one round). A reaction starts a new round with a fresh budget.
     maxRenders: 6,
@@ -84,8 +89,13 @@ export function resolveConfig(overrides = {}, env = process.env) {
     const key = stage.toUpperCase();
     if (env[`V2_${key}_PROVIDER`]) config.stages[stage].provider = env[`V2_${key}_PROVIDER`];
     if (env[`V2_${key}_MODEL`]) config.stages[stage].model = env[`V2_${key}_MODEL`];
+    // Gemini 2.5 thinking budget in tokens (0 = off, -1 = dynamic). Unset = provider default.
+    if (env[`V2_${key}_THINKING_BUDGET`] !== undefined && env[`V2_${key}_THINKING_BUDGET`] !== "") {
+      config.stages[stage].thinkingBudget = Number(env[`V2_${key}_THINKING_BUDGET`]);
+    }
   }
 
+  if (env.V2_CONCURRENCY) config.concurrency.directions = Math.max(1, Number(env.V2_CONCURRENCY) | 0);
   if (env.V2_AGENT_PROVIDER) config.agent.provider = env.V2_AGENT_PROVIDER;
   if (env.V2_AGENT_MODEL) config.agent.model = env.V2_AGENT_MODEL;
   if (env.V2_AGENT_MAX_TURNS) config.agent.maxTurns = Number(env.V2_AGENT_MAX_TURNS);
@@ -125,6 +135,7 @@ export function summarizeConfig(config) {
     mode: config.mode,
     stages: config.stages,
     agent: config.agent,
+    concurrency: config.concurrency,
     budget: config.budget,
     retrieve: config.retrieve,
     faithfulness: config.faithfulness,
