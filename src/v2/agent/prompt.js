@@ -23,7 +23,7 @@ What good work looks like:
 
 After the person reacts: call apply_reaction, then continue_after_reaction. replan when the room itself or its needs were re-described, or the feedback is broad. recompose when only preferences changed about specific directions. done when they picked a proposal and nothing else changed. After replan or recompose, carry on through to present_to_user again.
 
-Always end a round with present_to_user (or continue_after_reaction: done). Keep your own text brief: one line on what you are doing and why.`;
+Always end a round with present_to_user (or continue_after_reaction: done). Every tool call takes a "why": one short sentence, written before you see the result, saying why this is the next step or what you expect it to show. Be specific to this room and this direction ("d2 is the near miss, one revision is worth a render"), not a restatement of the tool's name. The decision tools take a "reason" instead. These sentences are the record of your judgement; do not skip them. Do not write other text.`;
 }
 
 export function openingMessage(session, catalog) {

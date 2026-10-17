@@ -1,5 +1,5 @@
 import { MockFixtureMissError } from "../../mock-provider.js";
-import { decideAfterCritique } from "../policies/critique-verdict.js";
+import { decideAfterCritique, decideAfterRender } from "../policies/critique-verdict.js";
 import { decideReentry } from "../policies/reaction-reentry.js";
 import { LiveCallRefusedError } from "../providers.js";
 import { BudgetExceededError, runStage } from "../runtime.js";
@@ -28,7 +28,23 @@ const DIRECTION_ID = { type: "string", description: "A direction id from plan_di
 const PROPOSAL_ID = { type: "string", description: "A proposal id from compose_proposal, e.g. \"p1\"." };
 const REASON = { type: "string", description: "One or two sentences: why. Recorded in the trace and compared with the fixed workflow." };
 
-export const TOOLS = [
+// Every call carries a one-sentence `why` (what the agent expects, or why this next),
+// unless the tool already takes a `reason` (the decision tools). This is how the
+// agent's reasoning is captured: the model's own text parts are normally empty when it
+// calls tools. `why` is required in the schema but never enforced at run time: a
+// missing one is recorded as null, not turned into a tool error.
+const WHY = {
+  type: "string",
+  description: "One short sentence, written before you see the result: what you expect this to show, or why this is the next step. Recorded in the trace."
+};
+
+function withWhy(tool) {
+  const parameters = tool.parameters || { type: "object", properties: {} };
+  if (parameters.properties.reason) return tool;
+  return { ...tool, parameters: { ...parameters, properties: { why: WHY, ...parameters.properties }, required: [...(parameters.required || []), "why"] } };
+}
+
+const TOOL_DEFINITIONS = [
   {
     name: "perceive_room",
     description: "Look at the room photo: room type, window type and shape, window position, palette, materials, light and any existing covering. Run once, first."
@@ -102,7 +118,7 @@ export const TOOLS = [
     name: "present_to_user",
     description:
       "Show the person 2-3 proposals: accepted ones first, the rest clearly marked. Ends this round; the next step is theirs.",
-    parameters: { type: "object", properties: { reason: REASON }, required: [] }
+    parameters: { type: "object", properties: { reason: REASON }, required: ["reason"] }
   },
   {
     name: "apply_reaction",
@@ -125,6 +141,8 @@ export const TOOLS = [
     }
   }
 ];
+
+export const TOOLS = TOOL_DEFINITIONS.map(withWhy);
 
 /**
  * One run's toolbox. call(name, args) is an async generator: it yields the same
@@ -327,8 +345,24 @@ export function createToolbox(session, ctx, budget) {
       if (!status) throw new ToolError(`Unknown decision "${decision}".`);
 
       // What the fixed workflow policy would have decided on the same facts.
+      // With no critique, the policy that applies is the one after the render: it covers
+      // an off-colour render, which the workflow keeps unrendered (= accept-unreviewed).
       let policyWouldDecide = null;
-      if (critique) {
+      let policyStage = null;
+      if (!critique) {
+        const renders = session.renders.filter((r) => r.proposalId === proposalId);
+        const faith = renders.length > 0 ? faithOf(renders.at(-1).renderId) : null;
+        if (faith) {
+          const { decision: afterRender } = decideAfterRender({ faithfulness: faith, renderAttempt: renders.length, rendersRemaining: budget.rendersRemaining() });
+          policyWouldDecide = afterRender === "unrendered" ? "accept-unreviewed" : afterRender;
+          policyStage = "render";
+        } else if (ctx.config.critique.enabled === false || renders.length === 0) {
+          // No usable render or critique is off: the workflow shows it unreviewed.
+          policyWouldDecide = "accept-unreviewed";
+          policyStage = renders.length === 0 ? "no-render" : "critique-off";
+        }
+      } else {
+        policyStage = "critique";
         const tried = new Set(session.proposals.filter((p) => p.directionId === proposal.directionId).map((p) => p.visual.variantId));
         policyWouldDecide = decideAfterCritique({
           critique,
@@ -345,7 +379,8 @@ export function createToolbox(session, ctx, budget) {
         verdict: critique?.verdict ?? null,
         scores: critique?.scores ?? null,
         rendersRemaining: budget.rendersRemaining(),
-        policyWouldDecide
+        policyWouldDecide,
+        policyStage
       });
       return { proposalId, status };
     },

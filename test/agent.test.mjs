@@ -201,6 +201,50 @@ test("the Gemini brain sends the model's parts back verbatim and answers every c
   assert.deepEqual(third.slice(-2).map((c) => c.role), ["model", "user"]);
 });
 
+test("every tool asks for a why (or already has a reason), and reasons land in the trace", async () => {
+  for (const tool of TOOLS) {
+    const required = tool.parameters?.required || [];
+    assert.ok(required.includes("why") || required.includes("reason"), tool.name);
+    if (!tool.parameters.properties.reason) assert.equal(tool.parameters.properties.why.type, "string", tool.name);
+  }
+  const session = newSession(room("uploaded_room"));
+  const turns = [
+    { calls: [{ name: "perceive_room", args: { why: "need the room before anything else" } }] },
+    { calls: [{ name: "write_brief" }] },
+    { calls: [{ name: "present_to_user", args: { reason: "too early, expect refusal" } }, { name: "plan_directions", args: { why: "x" } }] }
+  ];
+  const { traceFile } = await runSession(session, { config, orchestrator: "agent", agentBrain: replayBrain(turns) });
+  const agentTurns = readTrace(traceFile).stages.filter((s) => s.stage === "agent");
+  assert.deepEqual(agentTurns[0].output.reasons, ["need the room before anything else"]);
+  assert.deepEqual(agentTurns[1].output.reasons, [null]); // a missing why is recorded, not an error
+  assert.ok(agentTurns[1].output.results[0].ok);
+  assert.deepEqual(agentTurns[2].output.reasons, ["too early, expect refusal", "x"]);
+});
+
+test("the scripted brain records null reasons, so traces stay comparable", async () => {
+  const { trace } = await both("living-room-window");
+  const turns = trace.stages.filter((s) => s.stage === "agent");
+  assert.ok(turns.every((s) => s.output.reasons.every((r) => r === null) || s.output.calls.some((c) => c.args.reason)));
+});
+
+test("a decision after an off-colour render records what the render policy would do", async () => {
+  const session = newSession(room("living-room-window"));
+  const turns = [
+    { calls: [{ name: "perceive_room" }] },
+    { calls: [{ name: "write_brief" }] },
+    { calls: [{ name: "plan_directions" }] },
+    { calls: [{ name: "retrieve_products", args: { directionId: "d3" } }] },
+    { calls: [{ name: "compose_proposal", args: { directionId: "d3" } }] },
+    { calls: [{ name: "render_proposal", args: { proposalId: "r1-d3-a1" } }] }, // fixture: first d3 render is magenta
+    { calls: [{ name: "decide_proposal", args: { proposalId: "r1-d3-a1", decision: "keep-unreviewed", reason: "gave up early" } }] }
+  ];
+  await runSession(session, { config, orchestrator: "agent", agentBrain: replayBrain(turns) });
+  const d = session.decisions.find((x) => x.proposalId === "r1-d3-a1");
+  assert.equal(d.decision, "accept-unreviewed");
+  assert.equal(d.inputs.policyStage, "render");
+  assert.equal(d.inputs.policyWouldDecide, "rerender");
+});
+
 test("tool declarations use only the schema subset Gemini accepts", () => {
   const allowed = new Set(["type", "properties", "required", "enum", "items", "description"]);
   const walk = (schema, at) => {

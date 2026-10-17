@@ -40,7 +40,7 @@ export async function callGeminiTools({ model, system, contents, tools, apiKey =
     calls: parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {} })),
     finishReason: candidate?.finishReason || null,
     usage: usage
-      ? { inputTokens: usage.promptTokenCount ?? null, outputTokens: usage.candidatesTokenCount ?? null, totalTokens: usage.totalTokenCount ?? null }
+      ? { inputTokens: usage.promptTokenCount ?? null, outputTokens: usage.candidatesTokenCount ?? null, thoughtsTokens: usage.thoughtsTokenCount ?? null, totalTokens: usage.totalTokenCount ?? null }
       : null
   };
 }

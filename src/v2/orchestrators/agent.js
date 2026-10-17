@@ -35,7 +35,7 @@ export async function* run(session, ctx) {
     const startedAt = new Date().toISOString();
     const turn = await brain.next();
     const record = recordTurn(ctx, session, { turnNo, turn, started, startedAt, brain: brain.name });
-    yield { type: "agent", turn: turnNo, text: turn.text, calls: turn.calls };
+    yield { type: "agent", turn: turnNo, text: turn.text, reasons: turnReasons(turn), calls: turn.calls };
 
     if (turn.calls.length === 0) {
       idle += 1;
@@ -76,6 +76,13 @@ function warnEvent(session, code, message) {
   return { type: "warning", warning };
 }
 
+// The agent's stated reason for each call of a turn, in order: the `why` every tool
+// takes, or the `reason` of the decision tools. null when the model gave none (always
+// null for the scripted brain). Model text, if any, stays in output.text.
+export function turnReasons(turn) {
+  return turn.calls.map((c) => c.args?.why ?? c.args?.reason ?? null);
+}
+
 // Each model turn is a stage record named "agent", so its tokens and cost land in
 // the trace totals (byStage.agent) next to the stages it called.
 function recordTurn(ctx, session, { turnNo, turn, started, startedAt, brain }) {
@@ -103,7 +110,7 @@ function recordTurn(ctx, session, { turnNo, turn, started, startedAt, brain }) {
       }
     ],
     input: { turn: turnNo, brain },
-    output: { text: turn.text ?? null, calls: turn.calls, finishReason: turn.finishReason ?? null },
+    output: { text: turn.text ?? null, reasons: turnReasons(turn), calls: turn.calls, finishReason: turn.finishReason ?? null },
     outcome: "ok",
     warnings: []
   });
