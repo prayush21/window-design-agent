@@ -344,6 +344,7 @@ traces). No model calls; every LLM stage is compared with its no-model baseline:
 | compose deviation | how often COMPOSE picks something other than RETRIEVE's top | (tells you whether the VLM adds anything) |
 | end-to-end | blind pairwise preference, v2's first card vs v1's top pick | — |
 | noise floor | repeated sessions per room (`--repeat`): presented-set Jaccard, room-type agreement | — |
+| readiness | per orchestrator: the study plan's bars (clean finishes, turn limit, guardrail errors, policy agreement, ≥ 10 sessions), cost, time, picks; `--since` to skip older traces | — |
 
 `npm run v2:run -- --all --baseline` runs the whole pipeline with every LLM stage replaced by
 its baseline, producing ordinary traces for the same report and comparison.

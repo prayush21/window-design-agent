@@ -16,6 +16,7 @@ import {
   perceptionAgreement,
   renderFaithfulness
 } from "./v2-metrics.js";
+import { readiness, readinessLines } from "./v2-readiness.js";
 
 // npm run v2:eval — per-stage metrics over v2 traces, each next to the no-model
 // baseline that stage has to beat. Makes no model calls: baselines are code.
@@ -27,30 +28,35 @@ import {
 //   critique        verdict vs evals/critique-labels.json   baseline: always accept
 //   end-to-end      v2 vs v1 in evals/pairwise.json         (win rate)
 //   noise floor     agreement across repeated sessions of one room (--repeat)
+//   readiness       per orchestrator: the study plan's readiness bars, cost, time, picks
 
-const USAGE = `Usage: npm run v2:eval -- [--dir traces] [--mode mock|live|baseline] [--json out.json]`;
+const USAGE = `Usage: npm run v2:eval -- [--dir traces] [--mode mock|live|baseline] [--since YYYY-MM-DD] [--json out.json]`;
 
 export async function main(argv = process.argv.slice(2)) {
-  const args = { dir: null, mode: null, json: null };
+  const args = { dir: null, mode: null, json: null, since: null };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--dir") args.dir = argv[(i += 1)];
     else if (argv[i] === "--mode") args.mode = argv[(i += 1)];
     else if (argv[i] === "--json") args.json = argv[(i += 1)];
+    else if (argv[i] === "--since") args.since = argv[(i += 1)];
     else if (argv[i] === "--help") return process.stdout.write(`${USAGE}\n`), 0;
   }
   const config = resolveConfig({ mode: "mock" });
   const dir = args.dir ? path.resolve(ROOT_DIR, args.dir) : resolvePath(config, "traces");
-  const result = await evaluate({ dir, config, mode: args.mode });
+  const result = await evaluate({ dir, config, mode: args.mode, since: args.since });
   printResult(result);
   if (args.json) fs.writeFileSync(path.resolve(ROOT_DIR, args.json), `${JSON.stringify(result, null, 2)}\n`);
   return 0;
 }
 
-export async function evaluate({ dir, config, mode = null }) {
+export async function evaluate({ dir, config, mode = null, since = null }) {
   const catalog = await loadCatalogIndex({ catalogDir: catalogDir(), cacheDir: resolvePath(config, "cache") });
   const paths = v2EvalPaths(ROOT_DIR);
   // Baseline-mode traces are the baseline, not a model: they are only compared against.
-  const traces = readTraces(dir).filter((t) => (mode ? t.mode === mode : t.mode !== "baseline"));
+  // --since: only sessions started on or after that date (e.g. after a fix landed).
+  const traces = readTraces(dir)
+    .filter((t) => (mode ? t.mode === mode : t.mode !== "baseline"))
+    .filter((t) => !since || (t.startedAt || "") >= since);
   const ctx = { config, catalog, warn: () => {} };
 
   // Perception, model vs the no-model baseline, on rooms with a hand-written brief.
@@ -118,7 +124,8 @@ export async function evaluate({ dir, config, mode = null }) {
     endToEnd: judgments.length
       ? { judgments: judgments.length, v2WinRate: decisive.length ? decisive.filter((j) => j.winner === "v2").length / decisive.length : null, ties: judgments.length - decisive.length }
       : null,
-    noiseFloor: noiseFloor(traces)
+    noiseFloor: noiseFloor(traces),
+    readiness: readiness(traces)
   };
 }
 
@@ -195,6 +202,7 @@ function printResult(r) {
     `  compose       differs from RETRIEVE's top pick ${pct(r.composeDeviationFromRetrieveTop)} of the time`,
     `  end-to-end    ${r.endToEnd ? `v2 wins ${pct(r.endToEnd.v2WinRate)} of ${r.endToEnd.judgments - r.endToEnd.ties} decisive judgments (${r.endToEnd.ties} ties)` : "no judgments yet (/v2/compare.html)"}`,
     `  noise floor   ${r.noiseFloor ? r.noiseFloor.map((n) => `${n.group}: presented Jaccard ${num(n.presentedJaccard)} over ${n.runs} runs`).join("; ") : "no repeated sessions (npm run v2:run -- --all --repeat 3)"}`,
+    ...readinessLines(r.readiness || []),
     ""
   ];
   process.stdout.write(lines.filter((l) => l !== null).join("\n"));
