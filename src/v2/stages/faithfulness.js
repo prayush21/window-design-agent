@@ -34,6 +34,12 @@ const GRID = 160; // both images are compared at this width
 const CHANGE_DELTA = 15; // CIE76 difference that counts a pixel as changed
 const MIN_CHANGED_SHARE = 0.04; // below this, "what changed" is too small to trust
 const INSET = 0.1; // window-box fallback: shrink so the frame does not vote
+// Fabric is lit and shaded (pleats, rooms photographed in dim light), so the
+// heaviest colour cluster is often the shadow side. A cluster at least this share
+// of the heaviest one counts as "about as dominant", and the nearest to the
+// swatch among those is the measurement. A real off-colour covering has no
+// near-swatch cluster, so it still fails.
+const TIE_SHARE = 0.7;
 
 export default {
   name: "faithfulness",
@@ -59,8 +65,11 @@ export default {
 
     const renderBytes = fs.readFileSync(path.join(ctx.paths.renders, render.imagePath));
     const roomBytes = fs.readFileSync(path.resolve(ROOT_DIR, roomPhoto.path));
-    const { lab, method, changedShare } = await coveringColour(roomBytes, renderBytes, windowRegion);
-    const deltaE = deltaE2000(lab, swatch.lab, { kL: ctx.config.faithfulness.kL ?? 1 });
+    const kL = ctx.config.faithfulness.kL ?? 1;
+    const { lab, method, changedShare } = await coveringColour(roomBytes, renderBytes, windowRegion, {
+      distance: (lab) => deltaE2000(lab, swatch.lab, { kL })
+    });
+    const deltaE = deltaE2000(lab, swatch.lab, { kL });
     return {
       ...base,
       method: `${method} kL=${ctx.config.faithfulness.kL ?? 1}`,
@@ -73,7 +82,8 @@ export default {
   }
 };
 
-export async function coveringColour(roomBytes, renderBytes, region) {
+// `distance(lab)` (optional) scores a cluster against the swatch to break near-ties.
+export async function coveringColour(roomBytes, renderBytes, region, { distance = null } = {}) {
   // Compare at the render's size; the room is resized to match it exactly.
   const after = await toGrid(renderBytes);
   const room = await toGrid(roomBytes, after.height);
@@ -99,8 +109,7 @@ export async function coveringColour(roomBytes, renderBytes, region) {
 
   const changedShare = total ? changed.length / total : 0;
   if (changedShare >= MIN_CHANGED_SHARE) {
-    return { lab: dominant(changed), method: "changed-pixels-dominant-lab-ciede2000", changedShare };
-
+    return { lab: dominant(changed, distance), method: "changed-pixels-dominant-lab-ciede2000", changedShare };
   }
 
   const box = [];
@@ -110,7 +119,7 @@ export async function coveringColour(roomBytes, renderBytes, region) {
       if (lab) box.push(lab);
     }
   }
-  return { lab: dominant(box), method: "window-box-dominant-lab-ciede2000 (render changed too little to locate the covering)", changedShare };
+  return { lab: dominant(box, distance), method: "window-box-dominant-lab-ciede2000 (render changed too little to locate the covering)", changedShare };
 }
 
 async function toGrid(bytes, height = null) {
@@ -127,7 +136,9 @@ async function toGrid(bytes, height = null) {
 }
 
 // Dominant colour of a set of Lab pixels: the heaviest of 3 deterministic k-means clusters.
-function dominant(labs) {
+// With `distance`, any cluster within TIE_SHARE of the heaviest's size is a candidate and the
+// one nearest the swatch wins (see TIE_SHARE).
+function dominant(labs, distance = null) {
   const k = Math.min(3, labs.length);
   const sorted = [...labs].sort((p, q) => p.L - q.L);
   let centroids = Array.from({ length: k }, (_u, i) => ({ ...sorted[Math.floor(((i + 0.5) / k) * (sorted.length - 1))] }));
@@ -156,5 +167,8 @@ function dominant(labs) {
     });
   }
   const counts = centroids.map((_c, i) => assign.filter((a) => a === i).length);
-  return centroids[counts.indexOf(Math.max(...counts))];
+  const biggest = Math.max(...counts);
+  if (!distance) return centroids[counts.indexOf(biggest)];
+  const tied = centroids.filter((_c, i) => counts[i] >= TIE_SHARE * biggest);
+  return tied.reduce((best, c) => (distance(c) < distance(best) ? c : best));
 }
