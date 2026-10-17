@@ -283,7 +283,16 @@ export const critique = {
     },
     reason: nonEmpty,
     revisionHint: { type: ["string", "null"] },
-    source: { enum: ["model", "fallback", "baseline"] }
+    source: { enum: ["model", "fallback", "baseline"] },
+    // Set when code computed the verdict from the scores (config.critique.verdict "code").
+    verdictBy: { enum: ["code", "model"] },
+    modelVerdict: { enum: [...VERDICTS, null] },
+    caveats: { type: "array", items: nonEmpty },
+    samples: {
+      type: "array",
+      items: { type: "object", required: ["scores"], properties: { scores: { type: "object" }, verdict: { type: ["string", "null"] } } }
+    },
+    cached: { type: "boolean" }
   },
   additionalProperties: false
 };

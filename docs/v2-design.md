@@ -222,9 +222,26 @@ render changed the product's colour"), never judged on a wrong image.
 **Design critique (VLM, `stages/critique.js`)**: only faithful renders reach it. Separate
 prompt, and by default a different provider (OpenAI) from COMPOSE (Gemini). It sees the room
 before, the swatch and the render, the Brief, the direction and the proposal's rationale, and
-scores harmony, intent, roomFit and installed 1–5 with a verdict. Code rejects an ACCEPT with
-any score below 3 (the rubric's own rule): retry once, then fallback. The fallback has no
-verdict (`UNREVIEWED`); the proposal is shown as "unreviewed", never as accepted.
+scores harmony, intent, roomFit and installed 1–5 against an anchored rubric (what 1, 3 and 5
+mean for each). **Code sets the verdict from the scores** (`config.critique`, `verdictFromScores`):
+ACCEPT when harmony, intent and roomFit are all ≥ 3, otherwise REVISE, or DROP if any is 1.
+`installed` is **advisory**: it is reported as a caveat on the proposal and never decides the
+verdict, because without window measurements length, mount and layering are guesses and COMPOSE
+cannot change them. The model's own verdict is kept as `modelVerdict`. The same rule holds for
+every provider and model. `config.critique.verdict = "model"` restores the old behaviour (the
+model's verdict, an ACCEPT with a score below 3 retried) to replay older runs. Options, off by
+default: `samples` (critiques per render, per-criterion median) and `borderlineSamples` (extra
+critiques only when a gating score sits at 3 or 2). The fallback has no verdict (`UNREVIEWED`);
+the proposal is shown as "unreviewed", never as accepted.
+
+**Critic stability (2026-10-16/17, uploaded_room, Gemini 3.1 Pro, same renders re-critiqued).**
+Before: the model chose the verdict, and 2 of 5 fixed renders flipped between ACCEPT and REVISE
+(5 of 7 accept each); mean flip rate (chance two runs disagree) 22%. The agent-vs-workflow
+comparison on 16 Oct diverged mainly because of this. Replaying those scores under the code rule:
+6%. After (anchored rubric + code verdict + installed advisory), 5 renders × 5 live critiques:
+0 flips in 25, intent and roomFit sd 0.00/0.08 (were 0.09/0.37). Measure any judge with
+`npm run v2:critique-noise` (estimate first; `--yes` to spend, `--replay` for no calls).
+Not yet measured: other judge models, other rooms, borderline re-sampling.
 
 **Policies (`src/v2/policies/`)**: `render-check` (critique | rerender | unrendered) and
 `critique-verdict` (accept | revise | drop | stop-unapproved | accept-unreviewed). Pure

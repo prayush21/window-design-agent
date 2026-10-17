@@ -11,7 +11,8 @@
     "test": "node --import ./test/setup.mjs --test \"test/**/*.test.mjs\"",
     "v2:run": "node src/v2/cli/run.js",
     "v2:report": "node src/v2/report/build.js",
-    "v2:eval": "node src/eval/v2-run.js"
+    "v2:eval": "node src/eval/v2-run.js",
+    "v2:critique-noise": "node src/eval/critique-noise.js"
   },
   "engines": {
     "node": ">=20"

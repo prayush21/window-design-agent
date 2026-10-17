@@ -221,20 +221,30 @@ function summarizeCalls(calls, config) {
   if (calls.length === 0) return { provider: null, model: null, usage: null, costUsd: null, estimatedCostUsd: null, latencyMs: null };
   const call = calls[calls.length - 1];
   const pricedModel = call.wouldBe?.model || call.model;
-  const estimated = priceOf(pricedModel, call.usage, config.prices);
+  // A stage may make several calls in one attempt (critique samples): bill every one.
+  const prices = calls.map((c) => priceOf(c.wouldBe?.model || c.model, c.usage, config.prices));
+  const estimated = prices.some((p) => p == null) ? (calls.length === 1 ? priceOf(pricedModel, call.usage, config.prices) : null) : prices.reduce((a, b) => a + b, 0);
   return {
     provider: call.provider,
     model: call.model,
     wouldBe: call.wouldBe || null,
-    usage: call.usage || null,
+    usage: calls.length === 1 ? call.usage || null : sumUsage(calls.map((c) => c.usage)),
+    calls: calls.length,
     // Mock calls cost nothing; estimatedCostUsd is what the configured model would cost.
     costUsd: call.provider === "mock" ? 0 : estimated,
     estimatedCostUsd: estimated,
-    latencyMs: call.latencyMs,
+    latencyMs: calls.length === 1 ? call.latencyMs : calls.reduce((a, c) => a + (c.latencyMs || 0), 0),
     fixture: call.fixture || null,
     // What the model actually said, for debugging live runs (truncated).
     rawText: typeof call.rawText === "string" ? call.rawText.slice(0, 6000) : null
   };
+}
+
+function sumUsage(usages) {
+  if (usages.some((u) => !u)) return null;
+  const out = {};
+  for (const u of usages) for (const [k, v] of Object.entries(u)) if (typeof v === "number") out[k] = (out[k] || 0) + v;
+  return out;
 }
 
 export function priceOf(model, usage, prices) {

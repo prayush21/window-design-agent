@@ -94,8 +94,9 @@ const TOOL_DEFINITIONS = [
   {
     name: "critique_render",
     description:
-      "Have an independent model judge the latest colour-faithful render of a proposal: verdict ACCEPT, REVISE or REJECT, " +
-      "scores for harmony, intent, room fit and installed look, a reason, and a revision hint.",
+      "Have an independent model score the latest colour-faithful render of a proposal (harmony, intent, room fit, " +
+      "installed look). The verdict ACCEPT, REVISE or DROP is computed from the scores; installed look is only a caveat. " +
+      "Returns the verdict, scores, caveats, a reason and a revision hint.",
     parameters: { type: "object", properties: { proposalId: PROPOSAL_ID }, required: ["proposalId"] }
   },
   {

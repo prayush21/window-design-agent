@@ -383,7 +383,7 @@
             "verdict": "DROP",
             "scores": {
               "harmony": 3,
-              "intent": 2,
+              "intent": 1,
               "roomFit": 3,
               "installed": 4
             },
@@ -391,7 +391,8 @@
             "revisionHint": null
           }
         }
-      ]
+      ],
+      "note": " Intent is 1 so the code-set verdict is DROP too (critique verdict is computed from the scores)."
     },
     {
       "stage": "compose",

@@ -127,8 +127,14 @@ test("critique loop: off-colour render is re-rendered, REVISE yields a new varia
   assert.ok(unreviewed, "a failed critique is shown as unreviewed, not as accepted");
   assert.ok(up.warnings.some((w) => w.stage === "critique" && w.code === "fallback"));
 
+  // Code sets the verdict: a low advisory score (installed 2) is a caveat, not a retry.
   const img = runs.find((r) => r.room.id === "IMG_4297").session;
-  assert.ok(img.warnings.some((w) => w.stage === "critique" && w.code === "retry"), "ACCEPT with a low score is retried");
+  const caveated = img.critiques.find((c) => c.scores.installed < 3);
+  assert.ok(caveated, "IMG_4297 has a critique with installed below 3");
+  assert.equal(caveated.verdict, "ACCEPT");
+  assert.equal(caveated.verdictBy, "code");
+  assert.ok(caveated.caveats.some((c) => c.startsWith("installed 2/5")));
+  assert.ok(!img.warnings.some((w) => w.stage === "critique" && w.code === "retry"), "no retry for an advisory score");
 });
 
 test("every presented item is accepted or visibly marked otherwise", () => {

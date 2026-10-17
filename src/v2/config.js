@@ -46,7 +46,17 @@ export const DEFAULT_CONFIG = {
     // swatch photo, while a hue change means the wrong product (textile practice, CMC 2:1).
     kL: 2
   },
-  critique: { enabled: true },
+  critique: {
+    enabled: true,
+    // "code": the verdict is computed from the scores (same rule for every model);
+    // "model": the model's own verdict, as before (to replay older runs).
+    verdict: "code",
+    threshold: 3, // every gating score must reach this to ACCEPT
+    dropAt: 1, // any gating score at or below this → DROP, otherwise REVISE
+    advisory: ["installed"], // scored and shown as a caveat; never decides the verdict
+    samples: 1, // critiques per render; more than 1 → per-criterion median
+    borderlineSamples: 0 // extra critiques when a gating score sits at the threshold or one below
+  },
   // Live mode reuses a saved model answer when a stage gets identical input. Turn it
   // off ("fresh run") to make every call again, e.g. to see how much answers vary.
   cache: { enabled: true },
