@@ -55,14 +55,18 @@ export const DEFAULT_CONFIG = {
   },
   // USD per million tokens. Rough list prices, used only for trace cost estimates;
   // verify before relying on them. null = unknown, reported as "unpriced".
+  // cachedInput: price of tokens served from the context cache. imageOutput: price of
+  // image-modality output tokens (the model's other output is billed at `output`).
+  // Gemini rows from https://ai.google.dev/gemini-api/docs/pricing (standard tier,
+  // prompts <= 200k tokens), checked 2026-10-16.
   prices: {
-    "gemini-2.5-flash": { input: 0.3, output: 2.5 },
+    "gemini-2.5-flash": { input: 0.3, output: 2.5, cachedInput: 0.03 },
     "gemini-2.5-pro": { input: 1.25, output: 10 },
-    "gemini-3.1-pro-preview": null,
+    "gemini-3.1-pro-preview": { input: 2, output: 12, cachedInput: 0.2 },
     "gpt-4.1-mini": { input: 0.4, output: 1.6 },
     "gpt-4.1": { input: 2, output: 8 },
     "gpt-image-2": null,
-    "gemini-3.1-flash-image": null
+    "gemini-3.1-flash-image": { input: 0.5, output: 3, imageOutput: 60 }
   }
 };
 

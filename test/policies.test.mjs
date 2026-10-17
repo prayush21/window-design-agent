@@ -80,3 +80,16 @@ test("live-output hardening: bare fields are wrapped, thinking tokens are priced
   assert.match(correctionNote(["/windowRegion must have required property 'value'"]), /windowRegion/);
   assert.equal(correctionNote([]), null);
 });
+
+test("priceOf prices render usage, cached tokens and image output", async () => {
+  const { priceOf } = await import("../src/v2/runtime.js");
+  const prices = {
+    img: { input: 0.5, output: 3, imageOutput: 60 },
+    txt: { input: 2, output: 12, cachedInput: 0.2 }
+  };
+  const render = priceOf("img", { promptTokenCount: 1135, totalTokenCount: 2553, candidatesTokenCount: 1418, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }] }, prices);
+  assert.ok(Math.abs(render - (1135 * 0.5 + 1120 * 60 + 298 * 3) / 1e6) < 1e-9);
+  const cached = priceOf("txt", { inputTokens: 1000, outputTokens: 10, totalTokens: 1010, cachedInputTokens: 800 }, prices);
+  assert.ok(Math.abs(cached - (200 * 2 + 800 * 0.2 + 10 * 12) / 1e6) < 1e-9);
+  assert.equal(priceOf("unknown", { inputTokens: 1 }, prices), null);
+});

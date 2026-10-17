@@ -10,6 +10,7 @@ export function systemPrompt(config) {
 You work only through tools. Each tool runs one stage and returns a short summary. The usual path is:
 perceive_room → write_brief → plan_directions → for each direction: retrieve_products → compose_proposal → render_proposal → critique_render → decide_proposal → present_to_user.
 The path is not fixed. You choose the order, and where to spend effort.
+Calls that do not depend on each other can go in the same turn: retrieve_products for every direction at once, then compose_proposal for each, then render_proposal for each, and so on. Calls run in the order you give them. Never put two calls for the same proposal in one turn when the second needs the first's result. Fewer turns cost less.
 
 Budget for this round: ${config.budget.maxRenders} renders in total, at most ${config.budget.maxRevisionsPerDirection} revision(s) per direction, at most 2 renders per proposal. Every tool result reports rendersRemaining.
 

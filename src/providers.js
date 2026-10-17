@@ -332,7 +332,8 @@ function extractUsage(provider, json) {
     return {
       inputTokens: usage.promptTokenCount ?? null,
       outputTokens: usage.candidatesTokenCount ?? null,
-      totalTokens: usage.totalTokenCount ?? null
+      totalTokens: usage.totalTokenCount ?? null,
+      cachedInputTokens: usage.cachedContentTokenCount ?? 0
     };
   }
 

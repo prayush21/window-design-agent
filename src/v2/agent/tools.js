@@ -524,7 +524,9 @@ function summarizeShortlist(shortlist) {
   const layer = (l) =>
     l && {
       considered: l.considered,
-      top: l.candidates.slice(0, 6).map((c) => ({ variantId: c.variantId, name: c.name, category: c.category, colorFamily: c.colorFamily, hex: c.hex, score: Math.round(c.score * 100) / 100 }))
+      // The agent only needs enough to judge the direction; compose_proposal reads the full
+      // shortlist from the Session. Fewer candidates and fields keep every later turn cheaper.
+      top: l.candidates.slice(0, 3).map((c) => ({ variantId: c.variantId, name: c.name, colorFamily: c.colorFamily, score: Math.round(c.score * 100) / 100 }))
     };
   return { visual: layer(shortlist.layers.visual), functional: layer(shortlist.layers.functional) };
 }

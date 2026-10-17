@@ -239,10 +239,20 @@ function summarizeCalls(calls, config) {
 
 export function priceOf(model, usage, prices) {
   const price = prices?.[model];
-  if (!price || !usage || usage.inputTokens == null) return null;
+  if (!price || !usage) return null;
+  // Raw Gemini usageMetadata (image renders) uses promptTokenCount etc.; normalise.
+  const inputTokens = usage.inputTokens ?? usage.promptTokenCount ?? null;
+  if (inputTokens == null) return null;
+  const totalTokens = usage.totalTokens ?? usage.totalTokenCount ?? 0;
+  const outputTokens = usage.outputTokens ?? usage.candidatesTokenCount ?? 0;
   // Gemini 2.5 reports "thinking" tokens only in the total; they are billed as output.
-  const output = Math.max(usage.outputTokens || 0, (usage.totalTokens || 0) - (usage.inputTokens || 0));
-  return ((usage.inputTokens || 0) * price.input + output * price.output) / 1e6;
+  const output = Math.max(outputTokens, totalTokens - inputTokens);
+  // Image-modality output tokens have their own rate; the rest of the output is text/thinking.
+  const imageTokens =
+    price.imageOutput != null ? (usage.candidatesTokensDetails || []).filter((d) => d.modality === "IMAGE").reduce((n, d) => n + (d.tokenCount || 0), 0) : 0;
+  // Cached prompt tokens (implicit or explicit caching) are billed at a discount.
+  const cached = price.cachedInput != null ? Math.min(inputTokens, usage.cachedInputTokens ?? usage.cachedContentTokenCount ?? 0) : 0;
+  return ((inputTokens - cached) * price.input + cached * (price.cachedInput ?? 0) + (output - imageTokens) * price.output + imageTokens * (price.imageOutput ?? 0)) / 1e6;
 }
 
 /** A text block for LLM stages to append on a retry: what the last answer got wrong. */
