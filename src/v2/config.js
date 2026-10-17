@@ -61,6 +61,25 @@ export const DEFAULT_CONFIG = {
   // off ("fresh run") to make every call again, e.g. to see how much answers vary.
   cache: { enabled: true },
   present: { min: 2, max: 3 },
+  // The v3 salesman mode (docs/v3-design.md). Duel guardrails are enforced in the
+  // tools; the same numbers drive the code policy, so both play by one set of rules.
+  salesman: {
+    duel: {
+      minAxisDiff: 0.25, // the named axis must actually differ
+      maxOtherAxisDiff: 0.35, // every other active axis must stay close: one experiment at a time
+      minChallengerP: 0.1 // no decoys: the code model must give the challenger a real chance
+    },
+    // null = the champion is always the top of the ranking. A number p keeps the sitting
+    // champion until the new top beats it with P ≥ p (an option, pending a decision).
+    championSwitchP: null,
+    maxDuels: 7,
+    minDuelsBeforeClose: 3,
+    ready: { streak: 3, minP: 0.7, stableTop: 3 },
+    reflectAfter: 2,
+    reofferCloseAfter: 2, // duels after a declined close before offering again
+    revealChampionAt: 1,
+    speculativeRenders: 8
+  },
   paths: {
     traces: "traces",
     renders: "var/renders",

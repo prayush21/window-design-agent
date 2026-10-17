@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "notes": [
+    "Taste axes for the v3 salesman mode (docs/v3-design.md). Every axis value is in [-1, 1] and computed in code (src/v2/salesman/axes.js) from catalog attributes; nothing here is learned.",
+    "Each choice carries a `why`. All of them are listed under Assumptions to review in docs/v3-design.md."
+  ],
+  "axes": {
+    "light": { "minus": "lets light in", "plus": "privacy / darkness" },
+    "form": { "minus": "soft (fabric folds)", "plus": "crisp (clean lines)" },
+    "warmth": { "minus": "cool", "plus": "warm" },
+    "depth": { "minus": "light", "plus": "deep" },
+    "presence": { "minus": "blends in", "plus": "stands out" },
+    "price": { "minus": "lower price", "plus": "higher price", "optIn": true }
+  },
+  "opacity": {
+    "why": "The catalog records opacity only as sheer, blackout or unknown. Unknown variants take their category's usual opacity class, so the light axis has more than three values. Class values are ordinal, evenly spaced.",
+    "classes": {
+      "sheer": -1,
+      "screen": -0.5,
+      "light-filtering": 0,
+      "room-darkening": 0.5,
+      "blackout": 1
+    },
+    "catalogValues": { "sheer": "sheer", "blackout": "blackout" },
+    "categoryDefault": {
+      "Aluminum Blinds": { "class": "room-darkening", "why": "closed metal slats block most light; not sealed at the edges" },
+      "Blackout Cellular Shades": { "class": "blackout", "why": "named blackout" },
+      "Blackout Drapery": { "class": "blackout", "why": "named blackout" },
+      "Blackout Roller Shades": { "class": "blackout", "why": "named blackout" },
+      "Cellular Shades": { "class": "light-filtering", "why": "the catalog splits blackout cellular into its own category, so the rest are light-filtering" },
+      "Cloth Blinds": { "class": "light-filtering", "why": "fabric slats filter light" },
+      "Drapery Panels": { "class": "light-filtering", "why": "unlined panels; lined or blackout drapery is its own category" },
+      "Louvered Shutters": { "class": "room-darkening", "why": "solid louvres; light leaks at the gaps" },
+      "Outdoor & Patio Shades": { "class": "screen", "why": "open-weave exterior screens" },
+      "Roller Shades": { "class": "light-filtering", "why": "blackout rollers are their own category" },
+      "Roman Shades": { "class": "light-filtering", "why": "typical unlined roman fabric" },
+      "Sheer Curtains": { "class": "sheer", "why": "named sheer" },
+      "Sheer Shades": { "class": "sheer", "why": "named sheer" },
+      "Sheer Vertical Blinds": { "class": "sheer", "why": "named sheer" },
+      "Solar Shades": { "class": "screen", "why": "solar screens keep a view out, so they cut glare, not light" },
+      "Vertical Blinds": { "class": "room-darkening", "why": "closed vanes block most light" },
+      "Vinyl Blinds": { "class": "room-darkening", "why": "closed slats block most light" },
+      "Wood Blinds": { "class": "room-darkening", "why": "closed slats block most light" },
+      "Zebra Shades": { "class": "light-filtering", "why": "alternating sheer and solid bands" }
+    }
+  },
+  "form": {
+    "why": "Hand-set per category: draped fabric is soft (-1); hard slats, shutters and flat rollers are crisp (+1). Values between follow how much the covering folds or hangs.",
+    "category": {
+      "Blackout Drapery": -1,
+      "Drapery Panels": -1,
+      "Sheer Curtains": -1,
+      "Roman Shades": -0.5,
+      "Sheer Shades": -0.4,
+      "Sheer Vertical Blinds": -0.2,
+      "Cellular Shades": 0.1,
+      "Blackout Cellular Shades": 0.1,
+      "Cloth Blinds": 0.2,
+      "Zebra Shades": 0.4,
+      "Outdoor & Patio Shades": 0.5,
+      "Vertical Blinds": 0.6,
+      "Roller Shades": 0.7,
+      "Blackout Roller Shades": 0.7,
+      "Wood Blinds": 0.8,
+      "Solar Shades": 0.8,
+      "Vinyl Blinds": 0.9,
+      "Aluminum Blinds": 1,
+      "Louvered Shutters": 1
+    }
+  },
+  "warmth": {
+    "why": "warmth = cos(hue - warmPoleDeg) * min(1, chroma / fullChroma). The warm pole is orange-yellow in Lab; grey swatches score near 0 whatever their tiny hue.",
+    "warmPoleDeg": 60,
+    "fullChroma": 20
+  },
+  "depth": {
+    "why": "depth = (midL - L*) / halfRange, clipped. L* 90 is about the palest swatch in the catalog, L* 20 about the darkest.",
+    "midL": 55,
+    "halfRange": 35
+  },
+  "presence": {
+    "why": "presence = (weighted CIEDE2000 to the Brief palette - midDeltaE) / halfRange, clipped. dE 5 reads as the same colour as the room; dE 35 clearly stands out.",
+    "midDeltaE": 20,
+    "halfRange": 15
+  },
+  "activation": {
+    "why": "An axis is active only if the eligible set actually varies on it; a requirement can flatten an axis (blackout high leaves only one light value), and then there is nothing to experiment on.",
+    "minSpread": 0.15
+  },
+  "needs": {
+    "why": "Requirements are filters. A need at `high` keeps only variants that can meet it on their own (one covering per window; layering is out of scope for duels).",
+    "blackout": { "allowedOpacity": ["room-darkening", "blackout"] },
+    "privacy": { "excludedOpacity": ["sheer"], "why": "sheer fabric shows silhouettes at night; screens and filtering fabrics give daytime privacy" },
+    "moisture": {
+      "allowedCategories": ["Aluminum Blinds", "Vinyl Blinds", "Roller Shades", "Blackout Roller Shades", "Solar Shades", "Outdoor & Patio Shades"],
+      "why": "metal, vinyl or coated flat fabric; no draped fabric, wood or paper-like cells"
+    },
+    "safety": { "checkable": false, "why": "the catalog has no lift or cord data, so a high safety need cannot be filtered; it is a visible warning instead" },
+    "glare": { "filter": false, "why": "glare is a light preference, not a hard requirement; it seeds the light axis prior instead" }
+  },
+  "priors": {
+    "why": "Stated preferences seed the prior mean on one axis with a tighter variance. Everything else starts at mean 0, variance 1.",
+    "default": { "mean": 0, "variance": 1 },
+    "stated": { "mean": 0.8, "variance": 0.3 },
+    "glareHigh": { "axis": "light", "mean": 0.3, "variance": 0.6, "why": "a high glare need leans towards less light, weaker than a stated preference" }
+  },
+  "price": {
+    "why": "Price is not an axis unless the person raises it. The catalog has no prices today, so a match is a warning.",
+    "words": ["price", "cheap", "cheaper", "budget", "afford", "affordable", "expensive", "cost", "costs", "inexpensive", "value for money"]
+  }
+}
