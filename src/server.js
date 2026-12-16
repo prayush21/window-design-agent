@@ -286,7 +286,9 @@ function publicCatalog() {
 }
 
 function serveStatic(req, res) {
-  const urlPath = req.url === "/" ? "/index.html" : decodeURIComponent(req.url || "/index.html");
+  // The query string is not part of the file name (pages like /v2/sessions.html?id=… use it).
+  const pathname = new URL(req.url || "/", "http://localhost").pathname;
+  const urlPath = pathname === "/" ? "/index.html" : decodeURIComponent(pathname);
   const filePath = path.normalize(path.join(PUBLIC_DIR, urlPath));
 
   if (!filePath.startsWith(PUBLIC_DIR)) {

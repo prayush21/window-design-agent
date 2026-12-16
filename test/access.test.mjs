@@ -80,6 +80,21 @@ test("labelling routes are owner-only", async () => {
   });
 });
 
+test("traces and the session browser are owner-only; a participant's own session is not", async () => {
+  await withGate({ ACCESS_PASSCODE: "s3cret" }, async (base) => {
+    const { cookie } = await login(base, "s3cret");
+    const headers = remote("203.0.113.5", { cookie });
+    for (const route of ["/api/v2/traces", "/api/v2/traces/abc", "/v2/sessions.html", "/v2/sessions.js", "/v2/report"]) {
+      assert.equal((await fetch(`${base}${route}`, { headers })).status, 403, route);
+      assert.equal((await fetch(`${base}${route}`)).status, 200, `${route} from this machine`);
+    }
+    // Reopening your own session (?session=) and the participant page stay reachable.
+    assert.equal((await fetch(`${base}/api/v2/sessions/abc`, { headers })).status, 200);
+    assert.equal((await fetch(`${base}/v2/`, { headers })).status, 200);
+    assert.equal((await fetch(`${base}/api/v2/tracesX`, { headers })).status, 200);
+  });
+});
+
 test("paid routes are capped per address and per day when live; mock is uncounted", async () => {
   const env = { ACCESS_PASSCODE: "s3cret", DESIGN_AGENT_LIVE: "1", PER_IP_DAILY_LIMIT: "2", DAILY_RUN_LIMIT: "3" };
   await withGate(env, async (base) => {

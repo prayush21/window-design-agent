@@ -3,7 +3,43 @@
 // final presentation with editable assumption chips and reactions.
 
 const $ = (selector) => document.querySelector(selector);
-const state = { config: null, roomId: null, imageDataUrl: null, session: null, busy: false };
+const params = new URLSearchParams(location.search);
+// Participant mode (?mode=participant, or any study link with ?p=<code>) hides the
+// research controls: orchestrator, fresh-run, brief internals, decisions, trace.
+const PARTICIPANT = params.get("mode") === "participant" || params.has("p");
+const state = { config: null, roomId: null, imageDataUrl: null, session: null, busy: false, live: null, lastRequest: null };
+
+// Who is testing, for grouping traces. A random ID this browser keeps, plus the
+// participant code from the study link. Self-reported; nothing else is collected.
+const tester = (() => {
+  const store = (key, value) => {
+    try {
+      if (value !== undefined) localStorage.setItem(key, value);
+      return localStorage.getItem(key);
+    } catch {
+      return value ?? null;
+    }
+  };
+  const id = store("da_tester_id") || store("da_tester_id", crypto.randomUUID?.() || Math.random().toString(36).slice(2));
+  const fromLink = (params.get("p") || "").trim();
+  const label = /^[A-Za-z0-9_-]{1,64}$/.test(fromLink) ? store("da_tester_label", fromLink) : store("da_tester_label");
+  return { id, label: label || null };
+})();
+
+// What each stage means to someone who is not reading the trace.
+const STAGE_TEXT = {
+  perceive: "Looking at your room",
+  plan: "Sketching a few directions",
+  brief: "Noting what you asked for",
+  retrieve: "Finding matching products",
+  compose: "Choosing a combination",
+  render: "Picturing it in your room",
+  faithfulness: "Checking the colours",
+  critique: "Reviewing the result",
+  present: "Putting it together",
+  react: "Reading your feedback",
+  agent: "Deciding what to do next"
+};
 
 const ENUMS = {
   lightLevel: ["bright", "medium", "dim"],
@@ -19,6 +55,11 @@ const ENUMS = {
 init();
 
 async function init() {
+  document.body.classList.toggle("participant", PARTICIPANT);
+  if (PARTICIPANT) {
+    $("#title").textContent = "Window coverings for your room";
+    document.title = "Window design";
+  }
   const [config, rooms] = await Promise.all([getJson("/api/v2/config"), getJson("/api/v2/rooms")]);
   state.config = config;
   ENUMS.roomType = config.roomTypes.map((r) => r.id);
@@ -45,6 +86,10 @@ async function init() {
   $("#upload").addEventListener("change", async () => {
     const file = $("#upload").files?.[0];
     if (!file) return;
+    // The server refuses bodies over 24 MB; base64 adds a third. Say so before uploading.
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return showProblem("Please choose a JPEG, PNG or WebP photo.");
+    if (file.size > 15 * 1024 * 1024) return showProblem("That photo is over 15 MB. Please choose a smaller one.");
+    clearProblem();
     const dataUrl = await new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
@@ -100,7 +145,8 @@ async function start() {
     imageDataUrl: state.imageDataUrl || undefined,
     text: $("#prefs").value.trim() || null,
     roomType: $("#room-type").value || null,
-    fresh: $("#fresh").checked
+    fresh: $("#fresh").checked,
+    tester
   };
   await stream(`/api/v2/sessions?orchestrator=${encodeURIComponent($("#orchestrator").value)}`, body);
 }
@@ -108,16 +154,20 @@ async function start() {
 async function react(reaction) {
   if (!state.session || state.busy) return;
   $("#react-note").textContent = "";
-  await stream(`/api/v2/sessions/${state.session.sessionId}/react?orchestrator=${encodeURIComponent($("#orchestrator").value)}`, { reaction, fresh: $("#fresh").checked });
+  await stream(`/api/v2/sessions/${state.session.sessionId}/react?orchestrator=${encodeURIComponent($("#orchestrator").value)}`, { reaction, fresh: $("#fresh").checked, tester });
 }
 
 async function stream(url, body) {
-  setBusy(true, "Working…");
+  state.lastRequest = { url, body };
+  clearProblem();
+  startLive();
+  setBusy(true, "Starting…");
+  let failed = null;
   try {
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!response.ok || !response.body) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || `Request failed (${response.status})`);
+      throw Object.assign(new Error(error.error || `Request failed (${response.status})`), { status: response.status });
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -134,13 +184,126 @@ async function stream(url, body) {
       }
     }
   } catch (error) {
-    showWarnings([{ code: "request-failed", message: error.message, stage: null }]);
+    failed = error;
+    if (!PARTICIPANT) showWarnings([{ code: "request-failed", message: error.message, stage: null }]);
   } finally {
     setBusy(false);
+    $("#progress-section").hidden = true;
   }
+  if (failed) showProblem(friendlyError(failed), { retry: failed.status !== 429 && failed.status !== 401 });
+  else if (state.runError && !state.session?.presentation?.items?.length) showProblem("Something went wrong while designing. You can try again.", { retry: true });
+}
+
+function friendlyError(error) {
+  if (error.status === 429) return "The daily limit for this study has been reached. Please try again tomorrow.";
+  if (error.status === 401) return "Your access has expired. Reload the page and enter the passcode again.";
+  if (error.status === 413) return "That photo is too large. Please choose a smaller one.";
+  if (error instanceof TypeError) return "Lost connection to the server. Check your internet and try again.";
+  return PARTICIPANT ? "Something went wrong. You can try again." : error.message;
+}
+
+function showProblem(message, { retry = false } = {}) {
+  const box = $("#problem");
+  box.hidden = false;
+  box.innerHTML = `<p>${esc(message)}</p>${retry && state.lastRequest ? `<button type="button" id="retry">Try again</button>` : ""}`;
+  box.querySelector("#retry")?.addEventListener("click", () => stream(state.lastRequest.url, state.lastRequest.body));
+}
+
+function clearProblem() {
+  $("#problem").hidden = true;
+  $("#problem").innerHTML = "";
+}
+
+// ------------------------------------------------------------------ Live progress
+//
+// The server streams each stage as it finishes. The live view keeps its own copy of
+// what has arrived and redraws one card per direction, so a render shows the moment
+// it exists instead of after the whole round.
+
+function startLive() {
+  const previous = state.session;
+  state.runError = false;
+  state.live = {
+    directions: previous?.directions ? [...previous.directions] : [],
+    shortlists: { ...(previous?.shortlists || {}) },
+    proposals: [...(previous?.proposals || [])],
+    renders: [...(previous?.renders || [])],
+    faithfulness: [...(previous?.faithfulness || [])],
+    critiques: [...(previous?.critiques || [])],
+    round: previous?.round || 1,
+    stageByDirection: {},
+    started: Date.now()
+  };
+  $("#progress-section").hidden = false;
+  drawLive();
+}
+
+function drawLive() {
+  const live = state.live;
+  if (!live) return;
+  const elapsed = Math.round((Date.now() - live.started) / 1000);
+  $("#progress-elapsed").textContent = elapsed > 3 ? `${elapsed}s` : "";
+  if (live.directions.length === 0) {
+    $("#progress").innerHTML = `<div class="live-card skeleton"><div class="live-img"></div><div class="live-body"><span class="bar"></span><span class="bar short"></span></div></div>`.repeat(3);
+    return;
+  }
+  $("#progress").innerHTML = live.directions
+    .map((d) => {
+      const proposal = live.proposals.filter((p) => p.directionId === d.id).at(-1);
+      const render = proposal && live.renders.filter((r) => r.proposalId === proposal.proposalId).at(-1);
+      const critique = proposal && live.critiques.filter((c) => c.proposalId === proposal.proposalId).at(-1);
+      const stage = live.stageByDirection[d.id];
+      const status = critique?.verdict === "ACCEPT" ? "Ready" : critique?.verdict === "DROP" ? "Set aside" : critique?.verdict === "REVISE" ? "Trying a better match" : stage ? STAGE_TEXT[stage] || stage : "Waiting";
+      const done = critique && critique.verdict !== "REVISE";
+      return `<article class="live-card ${done ? "done" : ""} ${critique?.verdict === "DROP" ? "dropped" : ""}">
+        ${render ? `<img class="live-img" src="/v2-renders/${encodeURIComponent(render.imagePath)}" alt="Draft render: ${esc(d.title)}" />` : `<div class="live-img pending"></div>`}
+        <div class="live-body"><h3>${esc(d.title)}</h3><p class="muted small">${esc(d.intent)}</p>
+        <p class="live-status ${done ? "" : "working"}">${esc(status)}</p></div>
+      </article>`;
+    })
+    .join("");
+}
+
+function onLiveEvent(event) {
+  const live = state.live;
+  if (!live) return;
+  const upsert = (list, item, key) => {
+    const i = list.findIndex((x) => x[key] === item[key]);
+    if (i >= 0) list[i] = item;
+    else list.push(item);
+  };
+  switch (event.type) {
+    case "directions":
+      live.directions = event.directions;
+      break;
+    case "shortlist":
+      live.shortlists[event.shortlist.directionId] = event.shortlist;
+      break;
+    case "proposal":
+      upsert(live.proposals, event.proposal, "proposalId");
+      break;
+    case "render":
+      upsert(live.renders, event.render, "renderId");
+      break;
+    case "faithfulness":
+      live.faithfulness.push(event.faithfulness);
+      break;
+    case "critique":
+      live.critiques.push(event.critique);
+      break;
+    case "stage-start":
+      if (event.directionId) live.stageByDirection[event.directionId] = event.stage;
+      break;
+    default:
+      return;
+  }
+  drawLive();
+  // The research view streams too: directions, shortlists and renders fill in as they come.
+  if (!PARTICIPANT && live.directions.length) renderDirections(live);
 }
 
 function onEvent(event) {
+  onLiveEvent(event);
   switch (event.type) {
     case "session":
       $("#session-id").textContent = `${event.sessionId}${event.mode === "live" ? (event.cache ? " · cache on" : " · fresh run") : ""}`;
@@ -149,18 +312,16 @@ function onEvent(event) {
       setSessionParam(event.sessionId);
       break;
     case "stage-start":
-      setStatus(`Running ${event.stage}${event.directionId ? ` · ${event.directionId}` : ""}…`);
+      setStatus(PARTICIPANT ? `${STAGE_TEXT[event.stage] || "Working"}…` : `Running ${event.stage}${event.directionId ? ` · ${event.directionId}` : ""}…`);
       break;
     case "brief":
       renderBrief(event.brief);
-      break;
-    case "directions":
-      renderDirections({ directions: event.directions, shortlists: {}, proposals: [], renders: [], faithfulness: [], critiques: [] });
       break;
     case "warning":
       appendWarning(event.warning);
       break;
     case "error":
+      state.runError = true;
       appendWarning({ code: "run-error", message: event.message, stage: null });
       break;
     case "final":
@@ -179,7 +340,11 @@ function renderSession(session) {
   showWarnings(session.warnings);
   renderPresentation(session);
   const cursor = session.cursor.next;
-  setStatus(cursor === "await-reaction" ? "Waiting for your reaction." : cursor === "done" ? "Done — you picked a proposal." : `Stopped at ${cursor}.`);
+  setStatus(
+    cursor === "await-reaction"
+      ? PARTICIPANT ? "Pick the one you like, or tell me what to change." : "Waiting for your reaction."
+      : cursor === "done" ? "Done — you picked a design. Thank you!" : PARTICIPANT ? "" : `Stopped at ${cursor}.`
+  );
 }
 
 // ------------------------------------------------------------------ Brief
@@ -297,7 +462,7 @@ function renderPresentation(session) {
           <ul class="rationale">${item.rationale
             .map((r) => `<li data-fields="${esc(r.briefFields.join(" "))}">${esc(r.claim)} ${r.briefFields.map((f) => `<span class="field-ref">${esc(label(f))}</span>`).join("")}</li>`)
             .join("")}</ul>
-          ${item.critique ? `<p class="small"><span class="verdict ${item.critique.verdict}">${item.critique.verdict}</span> ${esc(item.critique.reason)}</p>` : ""}
+          ${item.critique ? `<p class="small research"><span class="verdict ${item.critique.verdict}">${item.critique.verdict}</span> ${esc(item.critique.reason)}</p>` : ""}
           ${session.cursor.next === "await-reaction" ? `<div class="card-actions">
             <button type="button" data-pick="${esc(item.proposalId)}">I like this one</button>
             <input type="text" placeholder="Refine this one…" data-refine-input="${esc(item.proposalId)}" />
@@ -332,16 +497,63 @@ function renderPresentation(session) {
   };
 
   $("#feedback-form").hidden = session.cursor.next !== "await-reaction";
+  showRating(session);
   if (session.reactions.length > 0) {
     const last = session.decisions.filter((d) => d.policy === "reaction-reentry").at(-1);
     if (last) $("#react-note").textContent = `Last reaction → ${last.decision}: ${last.reason}`;
   }
 }
 
+// After a pick: the study's two person-level questions (satisfaction, confidence),
+// 1-5. Stored in the trace; never starts another round.
+function showRating(session) {
+  const form = $("#rating-form");
+  const pick = session.reactions.filter((r) => r.kind === "pick").at(-1);
+  const answered = (() => {
+    try {
+      return localStorage.getItem(`da_rated_${session.sessionId}`) === "1";
+    } catch {
+      return false;
+    }
+  })();
+  form.hidden = session.cursor.next !== "done" || !pick || answered;
+  $("#rating-thanks").hidden = !(session.cursor.next === "done" && answered);
+  if (form.hidden) return;
+
+  form.querySelectorAll(".scale").forEach((scale) => {
+    const name = scale.dataset.name;
+    scale.innerHTML = [1, 2, 3, 4, 5]
+      .map((n) => `<label><input type="radio" name="${name}" value="${n}" required /><span>${n}</span></label>`)
+      .join("");
+  });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/v2/sessions/${encodeURIComponent(session.sessionId)}/rating`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: pick.proposalId, satisfaction: data.satisfaction, confidence: data.confidence, comment: data.comment || null, tester })
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `Request failed (${response.status})`);
+      try {
+        localStorage.setItem(`da_rated_${session.sessionId}`, "1");
+      } catch {}
+      form.hidden = true;
+      $("#rating-thanks").hidden = false;
+    } catch (error) {
+      showProblem(PARTICIPANT ? "Your answers could not be sent. Please try again." : error.message);
+      button.disabled = false;
+    }
+  };
+}
+
 function productLine(title, product) {
   if (!product) return "";
   return `<div class="product"><span class="swatch-dot big" style="background:${esc(product.hex || "#ccc")}"></span>
-    <div><strong>${esc(title)}</strong><br />${esc(product.name)} · ${esc(product.category)}<br /><span class="muted small">${esc(product.productId)} / ${esc(product.variantId)}</span></div></div>`;
+    <div><strong>${esc(PARTICIPANT ? title.replace(" (described, not rendered)", "") : title)}</strong><br />${esc(product.name)} · ${esc(product.category)}<span class="research"><br /><span class="muted small">${esc(product.productId)} / ${esc(product.variantId)}</span></span></div></div>`;
 }
 
 function openEditor(field, assumption) {
@@ -398,12 +610,17 @@ function warningItem(w) {
 function resetResults() {
   for (const id of ["#presentation-section", "#brief-section", "#directions-section", "#decisions-section", "#warnings"]) $(id).hidden = true;
   state.session = null;
+  clearProblem();
 }
 
 function setBusy(busy, message) {
   state.busy = busy;
   $("#run").disabled = busy || (!state.roomId && !state.imageDataUrl);
   document.body.classList.toggle("busy", busy);
+  document.querySelectorAll(".card-actions button, #feedback-form button").forEach((b) => (b.disabled = busy));
+  clearInterval(state.ticker);
+  // Keeps the elapsed-time counter moving between events (renders take a while).
+  if (busy) state.ticker = setInterval(() => state.live && ($("#progress-elapsed").textContent = `${Math.round((Date.now() - state.live.started) / 1000)}s`), 1000);
   if (message) setStatus(message);
 }
 

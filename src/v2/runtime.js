@@ -204,7 +204,10 @@ function makeStageContext(ctx, stage, attempt, calls, warn) {
       llm: async (request) => {
         const began = Date.now();
         const response = await ctx.providers.llm({ ...request, stage: stage.name, attempt: Math.max(1, attempt) });
-        calls.push({ ...response, latencyMs: Date.now() - began });
+        // The exact prompt (text and images) this call sent, as a hash: two traces with
+        // the same requestHash asked the model the same question.
+        const requestHash = crypto.createHash("sha256").update(stableStringify(request.blocks ?? null)).digest("hex").slice(0, 16);
+        calls.push({ ...response, requestHash, latencyMs: Date.now() - began });
         return response;
       },
       image: async (request) => {
@@ -235,10 +238,15 @@ function summarizeCalls(calls, config) {
     estimatedCostUsd: estimated,
     latencyMs: calls.length === 1 ? call.latencyMs : calls.reduce((a, c) => a + (c.latencyMs || 0), 0),
     fixture: call.fixture || null,
+    requestHash: call.requestHash || null,
     // What the model actually said, for debugging live runs (truncated).
-    rawText: typeof call.rawText === "string" ? call.rawText.slice(0, 6000) : null
+    rawText: rawOf(call),
+    // Several calls in one attempt (critique samples): keep every answer, not just the last.
+    ...(calls.length > 1 ? { rawTexts: calls.map(rawOf), requestHashes: calls.map((c) => c.requestHash || null) } : {})
   };
 }
+
+const rawOf = (call) => (typeof call.rawText === "string" ? call.rawText.slice(0, 6000) : null);
 
 function sumUsage(usages) {
   if (usages.some((u) => !u)) return null;

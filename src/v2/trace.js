@@ -38,6 +38,20 @@ export class TraceRecorder {
       totals: { latencyMs: 0, costUsd: 0, estimatedCostUsd: 0, tokens: 0, renders: 0, llmCalls: 0, byStage: {} }
     };
     this.trace.orchestrator = orchestrator;
+    // Traces written before provenance existed get the field on their next run.
+    this.trace.provenance ??= { tester: null, runs: [], promptFiles: null };
+  }
+
+  /**
+   * Stamps one run (the first round, or a reaction's new round): build, prompt hash,
+   * catalog fingerprint, tester. `tester` at the top is the first run's, for filtering;
+   * a later run by someone else still shows in its own entry.
+   */
+  recordRun(entry, promptFiles) {
+    const provenance = this.trace.provenance;
+    provenance.runs.push(entry);
+    provenance.tester ??= entry.tester;
+    provenance.promptFiles = promptFiles;
   }
 
   nextSeq() {
@@ -91,6 +105,16 @@ export class TraceRecorder {
 
   write() {
     this.trace.updatedAt = new Date().toISOString();
+    // Tester ratings are appended to the file by a separate request (reviews.js), not
+    // through this recorder: keep any that landed since this run loaded the trace.
+    if (fs.existsSync(this.file)) {
+      try {
+        const onDisk = JSON.parse(fs.readFileSync(this.file, "utf8")).ratings || [];
+        const known = new Set((this.trace.ratings || []).map((r) => r.at));
+        const added = onDisk.filter((r) => !known.has(r.at));
+        if (added.length) this.trace.ratings = [...(this.trace.ratings || []), ...added];
+      } catch {}
+    }
     const errors = validate("v2.trace", this.trace);
     if (errors.length > 0) {
       // A trace that fails its own schema is a bug in v2, not in the run. Say so in

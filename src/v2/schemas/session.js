@@ -164,7 +164,28 @@ export const trace = {
     updatedAt: nonEmpty,
     roomPhoto: { type: "object" },
     config: { type: "object" },
+    provenance: {
+      type: "object",
+      required: ["runs"],
+      properties: {
+        tester: { type: ["object", "null"] },
+        runs: { type: "array", items: { type: "object", required: ["at", "round", "build", "prompts"] } },
+        promptFiles: { type: ["object", "null"] }
+      }
+    },
     stages: arrayOf("v2.stageRecord"),
+    // The tester's post-pick answers (reviews.js appends them).
+    ratings: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["at"],
+        properties: {
+          satisfaction: { type: ["integer", "null"], minimum: 1, maximum: 5 },
+          confidence: { type: ["integer", "null"], minimum: 1, maximum: 5 }
+        }
+      }
+    },
     brief: { oneOf: [{ $ref: "v2.brief" }, { type: "null" }] },
     directions: arrayOf("v2.direction"),
     shortlists: { type: "object" },

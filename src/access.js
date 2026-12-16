@@ -25,7 +25,19 @@ const PAID_ROUTES = [
   ["POST", /^\/api\/recommend$/],
   ["POST", /^\/api\/preview-image$/]
 ];
-const OWNER_ONLY = [/^\/api\/eval\//, /^\/api\/v2\/eval\//, /^\/eval-label\./, /^\/eval-rooms\//, /^\/v2\/label-critique\.html$/, /^\/v2\/compare\.html$/];
+// Traces hold every tester's photo, feedback and ID, so reading them (the session
+// browser, the report, the raw JSON) is for the owner only, like the labelling tools.
+const OWNER_ONLY = [
+  /^\/api\/eval\//,
+  /^\/api\/v2\/eval\//,
+  /^\/api\/v2\/traces(\/|$)/,
+  /^\/eval-label\./,
+  /^\/eval-rooms\//,
+  /^\/v2\/label-critique\.html$/,
+  /^\/v2\/compare\.html$/,
+  /^\/v2\/sessions\.(html|js)$/,
+  /^\/v2\/report$/
+];
 
 export function createAccessGate({ env = process.env, usageFile, now = () => new Date() } = {}) {
   const fails = new Map();

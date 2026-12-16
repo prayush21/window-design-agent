@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sessions</title>
+    <link rel="stylesheet" href="/v2/styles.css" />
+    <style>
+      main { padding: 1.2rem 1.4rem; max-width: 1400px; }
+      .filters { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem 1rem; margin-bottom: 1rem; font-size: 0.8rem; }
+      .filters label { display: grid; gap: 0.2rem; color: var(--muted); }
+      .filters input[type="search"] { width: 16rem; font: inherit; padding: 0.4rem 0.5rem; border: 1px solid var(--line); border-radius: 7px; }
+      .filters select { width: auto; }
+      .filters .check { margin: 0; }
+      .count { margin-left: auto; color: var(--muted); }
+
+      table.sessions { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 0.82rem; }
+      .sessions th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); background: #faf8f5; position: sticky; top: 0; }
+      .sessions td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+      .sessions tr.row { cursor: pointer; }
+      .sessions tr.row:hover td, .sessions tr.row:focus-within td { background: #f4f1ec; }
+      .sessions tr.row a { color: inherit; text-decoration: none; }
+      .thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 5px; display: block; background: #ece8e1; }
+      .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .feedback-snippet { color: var(--ink); font-style: italic; max-width: 26rem; }
+      .pill { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; background: #efece6; color: var(--muted); margin-right: 0.2rem; white-space: nowrap; }
+      .pill.live { background: #f8e4e0; color: var(--bad); }
+      .pill.picked { background: #e3f1e8; color: var(--ok); }
+      .pill.err { background: #f8e4e0; color: var(--bad); }
+      .pill.dirty { background: #fbf1e6; color: var(--assumed); }
+      .empty { padding: 2rem; text-align: center; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+
+      .detail > section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; margin-bottom: 1rem; }
+      .detail-head { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+      .detail-head img { width: 100%; border-radius: 8px; }
+      .meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.5rem 1rem; font-size: 0.82rem; margin-top: 0.6rem; }
+      .meta div span { display: block; color: var(--muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+      @media (max-width: 760px) { .detail-head { grid-template-columns: minmax(0, 1fr); } .hide-sm { display: none; } }
+
+      .reactions { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+      .reactions li { border-left: 3px solid var(--accent); padding: 0.3rem 0.7rem; background: #f6f9f7; border-radius: 0 6px 6px 0; font-size: 0.86rem; }
+      .reactions .quote { font-size: 0.95rem; }
+
+      .round { margin-top: 0.8rem; }
+      .props { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.8rem; }
+      .prop { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 0.8rem; }
+      .prop.presented { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+      .prop.chosen { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+      .prop img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #ece8e1; }
+      .prop .noimg { aspect-ratio: 4 / 3; display: grid; place-items: center; background: #f2efe9; color: var(--muted); }
+      .prop-body { padding: 0.55rem 0.65rem; display: grid; gap: 0.25rem; }
+      .scores { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+
+      .waterfall { font-size: 0.76rem; }
+      .wf-round { margin: 0.6rem 0 0.2rem; font-weight: 600; }
+      .wf-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 5.5rem 4.5rem; gap: 0.5rem; align-items: center; padding: 0.15rem 0.2rem; border-radius: 4px; cursor: pointer; border: 0; background: none; color: inherit; font: inherit; width: 100%; text-align: left; }
+      .wf-row:hover, .wf-row[aria-expanded="true"] { background: #f4f1ec; }
+      .wf-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .wf-track { position: relative; height: 0.8rem; background: #f3f0ea; border-radius: 3px; }
+      .wf-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; background: var(--inferred); }
+      .wf-bar.image { background: #8a5a9a; }
+      .wf-bar.code { background: #9a948b; }
+      .wf-bar.cached { opacity: 0.35; }
+      .wf-bar.error, .wf-bar.fallback { background: var(--bad); }
+      .wf-bar.repaired { background: var(--assumed); }
+      .wf-detail { margin: 0.2rem 0 0.6rem 11.5rem; padding: 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: #fcfbf9; }
+      .wf-detail pre { white-space: pre-wrap; word-break: break-word; max-height: 22rem; overflow: auto; background: #f4f1ec; padding: 0.5rem; border-radius: 5px; font-size: 0.72rem; margin: 0.3rem 0; }
+      .legend-row { display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.72rem; color: var(--muted); }
+      .legend-row i { display: inline-block; width: 0.8rem; height: 0.6rem; border-radius: 2px; margin-right: 0.25rem; vertical-align: middle; }
+      @media (max-width: 760px) { .wf-row { grid-template-columns: 7rem minmax(0, 1fr) 4.5rem; } .wf-detail { margin-left: 0; } }
+      details summary { cursor: pointer; }
+      td.pick { width: 1.5rem; }
+      td.pick input { width: 1.1rem; height: 1.1rem; cursor: pointer; }
+      #compare { margin-left: 0.4rem; }
+      .review-form { display: grid; gap: 0.6rem; max-width: 40rem; }
+      .review-form label { display: grid; gap: 0.2rem; }
+      .review-form label span { font-weight: normal; }
+      .stars { border: 0; padding: 0; margin: 0; display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
+      .stars legend { width: 100%; margin-bottom: 0.2rem; }
+      .stars label { position: relative; display: block; }
+      .stars input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+      .stars span { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border: 1px solid var(--line); border-radius: 7px; background: #fff; font-weight: 600; }
+      .stars input:checked + span { background: var(--accent); color: #fff; border-color: var(--accent); }
+      .stars input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .cmp-head, .cmp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; }
+      .cmp-head img { width: 100%; max-height: 200px; object-fit: cover; border-radius: 8px; }
+      table.cmp td { font-variant-numeric: tabular-nums; }
+      table.cmp tr.differs td { background: #fbf6ea; }
+      table.cmp tr.differs td:first-child { font-weight: 600; color: var(--ink); }
+      .compare .problem { display: block; }
+      @media (max-width: 760px) { .cmp-head, .cmp-cols { grid-template-columns: minmax(0, 1fr); } }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Window design agent · v2 · owner only</p>
+        <h1><a href="/v2/sessions.html" style="color: inherit; text-decoration: none">Sessions</a></h1>
+      </div>
+      <div class="topbar-right">
+        <a href="/v2/">Agent</a>
+        <a href="/v2/label-critique.html">Label critiques</a>
+        <a href="/v2/compare.html">Compare v1/v2</a>
+      </div>
+    </header>
+    <main id="app" aria-live="polite"><p class="muted">Loading…</p></main>
+    <script type="module" src="/v2/sessions.js"></script>
+  </body>
+</html>

@@ -12,7 +12,10 @@
     "v2:run": "node src/v2/cli/run.js",
     "v2:report": "node src/v2/report/build.js",
     "v2:eval": "node src/eval/v2-run.js",
-    "v2:critique-noise": "node src/eval/critique-noise.js"
+    "v2:critique-noise": "node src/eval/critique-noise.js",
+    "v2:export": "node src/v2/cli/export.js",
+    "v2:bundle": "node src/v2/cli/bundle.js bundle",
+    "v2:import": "node src/v2/cli/bundle.js import"
   },
   "engines": {
     "node": ">=20"

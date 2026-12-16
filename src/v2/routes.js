@@ -3,7 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { getMimeType } from "../catalog.js";
 import { evalPaths, listRoomPhotos } from "../eval/label-api.js";
+import { isOwner } from "../access.js";
 import { ROOT_DIR, catalogDir, resolveConfig, resolvePath } from "./config.js";
+import { testerInfo } from "./provenance.js";
+import { appendRating, readReviews, saveReview } from "./reviews.js";
+import { listSessions, roomPhotoUrl } from "./trace-index.js";
+
+const tracesDir = () => resolvePath(resolveConfig(), "traces");
+
+// Validation errors from a small write are the caller's mistake (400), not a crash.
+function badRequestOr(res, fn) {
+  try {
+    return sendJson(res, fn());
+  } catch (error) {
+    return sendJson(res, { error: error.message }, 400);
+  }
+}
 import { runSession } from "./engine.js";
 import { ORCHESTRATORS } from "./orchestrators/index.js";
 import { createSession, loadSession } from "./session.js";
@@ -70,6 +85,12 @@ export async function handleV2Request(req, res) {
     if (sessionMatch && req.method === "POST" && sessionMatch[2]) {
       return await reactToSession(req, res, url, sessionMatch[1]);
     }
+    // The tester's own satisfaction/confidence after a pick. Not paid, not owner-only.
+    const ratingMatch = url.pathname.match(/^\/api\/v2\/sessions\/([A-Za-z0-9_-]+)\/rating$/);
+    if (ratingMatch && req.method === "POST") {
+      const body = await readJson(req);
+      return badRequestOr(res, () => ({ saved: appendRating(tracesDir(), ratingMatch[1], body, requestTester(req, body)) }));
+    }
     if (url.pathname.startsWith("/api/v2/eval/")) {
       return await handleEval(req, res, route);
     }
@@ -78,9 +99,17 @@ export async function handleV2Request(req, res) {
     }
     const traceMatch = url.pathname.match(/^\/api\/v2\/traces\/([A-Za-z0-9_-]+)$/);
     if (traceMatch && req.method === "GET") {
-      const file = path.join(resolvePath(resolveConfig(), "traces"), `${traceMatch[1]}.json`);
+      const file = path.join(tracesDir(), `${traceMatch[1]}.json`);
       if (!fs.existsSync(file)) return sendJson(res, { error: "Trace not found." }, 404);
-      return sendJson(res, JSON.parse(fs.readFileSync(file, "utf8")));
+      const trace = JSON.parse(fs.readFileSync(file, "utf8"));
+      const review = readReviews(tracesDir()).reviews[trace.sessionId] ?? null;
+      return sendJson(res, { ...trace, roomPhotoUrl: roomPhotoUrl(trace.roomPhoto), review });
+    }
+    // The owner's review of a session (owner-only: everything under /api/v2/traces is).
+    const reviewMatch = url.pathname.match(/^\/api\/v2\/traces\/([A-Za-z0-9_-]+)\/review$/);
+    if (reviewMatch && req.method === "POST") {
+      const body = await readJson(req);
+      return badRequestOr(res, () => ({ saved: saveReview(tracesDir(), reviewMatch[1], body) }));
     }
     return sendJson(res, { error: `No v2 route for ${route}.` }, 404);
   } catch (error) {
@@ -116,8 +145,10 @@ async function startSession(req, res, url) {
     roomId,
     userInput: { text: body.text || null, roomType: body.roomType || null }
   });
-  return streamRun(res, session, { config, orchestrator });
+  return streamRun(res, session, { config, orchestrator, tester: requestTester(req, body) });
 }
+
+const requestTester = (req, body) => testerInfo(req, body, { owner: isOwner(req) });
 
 async function reactToSession(req, res, url, sessionId) {
   const body = await readJson(req);
@@ -125,17 +156,17 @@ async function reactToSession(req, res, url, sessionId) {
   const session = readSession(sessionId);
   session.pendingReaction = body.reaction;
   const orchestrator = url.searchParams.get("orchestrator") || session.orchestrator || "workflow";
-  return streamRun(res, session, { config, orchestrator });
+  return streamRun(res, session, { config, orchestrator, tester: requestTester(req, body) });
 }
 
 // Streams orchestrator events as NDJSON so the UI can show the brief, directions
 // and renders as they arrive. The last line carries the whole session.
-async function streamRun(res, session, { config, orchestrator }) {
+async function streamRun(res, session, { config, orchestrator, tester }) {
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
   const write = (event) => res.write(`${JSON.stringify(event)}\n`);
   write({ type: "session", sessionId: session.sessionId, mode: config.mode, cache: config.cache.enabled, orchestrator, roomPhoto: photoUrl(session) });
   try {
-    await runSession(session, { config, orchestrator, onEvent: write });
+    await runSession(session, { config, orchestrator, onEvent: write, tester });
   } catch {
     // runSession already emitted an error event and saved the session.
   }
@@ -208,22 +239,14 @@ function publicSession(session) {
 }
 
 function photoUrl(session) {
-  const photo = session.input.roomPhoto;
-  if (photo.roomId) return `/eval-rooms/${encodeURIComponent(path.basename(photo.path))}`;
-  return `/v2-uploads/${encodeURIComponent(path.basename(photo.path))}`;
+  return roomPhotoUrl(session.input.roomPhoto);
 }
 
+// One row per trace for the session browser: enough to filter and to spot the
+// sessions worth opening (tester feedback, errors, cost) without loading them all.
+// One row per trace for the session browser (shared with v2:export).
 function listTraces() {
-  const dir = resolvePath(resolveConfig(), "traces");
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => {
-      const trace = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
-      return { sessionId: trace.sessionId, roomId: trace.roomPhoto?.roomId, mode: trace.mode, orchestrator: trace.orchestrator, updatedAt: trace.updatedAt };
-    })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return listSessions(tracesDir());
 }
 
 function saveUpload(dataUrl, dir) {

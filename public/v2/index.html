@@ -9,15 +9,16 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Window design agent · v2</p>
-        <h1>Propose, render, critique</h1>
+        <p class="eyebrow">Window design agent<span class="research"> · v2</span></p>
+        <h1 id="title">Propose, render, critique</h1>
       </div>
-      <div class="topbar-right">
+      <div class="topbar-right research">
         <span id="mode-badge" class="badge">…</span>
         <label class="inline">
           <span>Orchestrator</span>
           <select id="orchestrator"></select>
         </label>
+        <a href="/v2/sessions.html">Sessions</a>
         <a href="/v2/label-critique.html">Label critiques</a>
         <a href="/v2/compare.html">Compare v1/v2</a>
       </div>
@@ -31,7 +32,7 @@
           <input id="upload" type="file" accept="image/jpeg,image/png,image/webp" />
           <span>…or upload a photo</span>
         </label>
-        <p id="upload-note" class="muted small" hidden>
+        <p id="upload-note" class="muted small research" hidden>
           In mock mode only the eval rooms above have fixtures; an uploaded photo will stop at PERCEIVE with a clear error.
         </p>
         <img id="room-preview" class="room-preview" alt="Selected room" hidden />
@@ -42,15 +43,21 @@
           <span>Room type (optional; otherwise inferred)</span>
           <select id="room-type"><option value="">Infer from the photo</option></select>
         </label>
-        <label class="check" title="Live mode normally reuses a saved model answer when a step gets exactly the same input. Tick to call every model again.">
+        <label class="check research" title="Live mode normally reuses a saved model answer when a step gets exactly the same input. Tick to call every model again.">
           <input id="fresh" type="checkbox" /> Fresh run (don't reuse saved answers)
         </label>
         <button id="run" type="button" disabled>Design this window</button>
-        <p id="status" class="muted small" role="status"></p>
+        <p id="status" class="muted small" role="status" aria-live="polite"></p>
       </aside>
 
-      <section class="results" aria-live="polite">
-        <div id="warnings" class="warnings" hidden></div>
+      <section class="results">
+        <div id="problem" class="problem" role="alert" hidden></div>
+        <div id="warnings" class="warnings research" hidden></div>
+        <section id="progress-section" aria-busy="true" hidden>
+          <h2>Working on it <span id="progress-elapsed" class="muted small"></span></h2>
+          <p class="muted small">Designs appear here as they are ready. A full round usually takes under a minute.</p>
+          <div id="progress" class="live-cards"></div>
+        </section>
         <section id="presentation-section" hidden>
           <h2>Proposals</h2>
           <div id="presentation" class="cards"></div>
@@ -59,22 +66,38 @@
             <input id="feedback" type="text" placeholder="Tell me what to change: “warmer”, “this is a nursery”, “no blue”…" />
             <button type="submit">Send feedback</button>
           </form>
-          <div id="react-note" class="muted small"></div>
+          <div id="react-note" class="muted small research"></div>
+          <form id="rating-form" class="rating" hidden>
+            <h3>Two quick questions about the design you picked</h3>
+            <fieldset>
+              <legend>How happy are you with it?</legend>
+              <div class="scale" data-name="satisfaction"></div>
+              <div class="scale-ends"><span>Not at all</span><span>Very happy</span></div>
+            </fieldset>
+            <fieldset>
+              <legend>How sure are you it would work in your room?</legend>
+              <div class="scale" data-name="confidence"></div>
+              <div class="scale-ends"><span>Not sure</span><span>Very sure</span></div>
+            </fieldset>
+            <label class="stack"><span>Anything else? (optional)</span><input name="comment" type="text" maxlength="1000" /></label>
+            <button type="submit">Send</button>
+          </form>
+          <p id="rating-thanks" class="muted" hidden>Thank you, that's recorded.</p>
         </section>
-        <section id="brief-section" hidden>
+        <section id="brief-section" class="research" hidden>
           <h2>Brief <span class="muted small">— what I understood, and where it came from</span></h2>
           <div class="legend"><span class="src stated">stated</span><span class="src inferred">inferred</span><span class="src assumed">assumed</span></div>
           <div id="brief" class="brief"></div>
         </section>
-        <section id="directions-section" hidden>
+        <section id="directions-section" class="research" hidden>
           <h2>Directions</h2>
           <div id="directions" class="directions"></div>
         </section>
-        <section id="decisions-section" hidden>
+        <section id="decisions-section" class="research" hidden>
           <h2>Decisions</h2>
           <ol id="decisions" class="decisions"></ol>
         </section>
-        <section id="trace-section" hidden>
+        <section id="trace-section" class="research" hidden>
           <p class="muted small">Session <code id="session-id"></code> · <a id="trace-link" target="_blank" rel="noopener">trace JSON</a></p>
         </section>
       </section>
